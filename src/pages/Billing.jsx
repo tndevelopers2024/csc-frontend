@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useOutletContext, Link } from 'react-router-dom';
 import { FiCalendar, FiFileText, FiCheckCircle, FiSearch, FiChevronDown, FiClock, FiAlertCircle, FiTag, FiGift, FiCheck, FiX, FiDownload } from 'react-icons/fi';
 import { BiHistory, BiReceipt, BiDownload } from 'react-icons/bi';
 import { HiOutlineDocumentText } from 'react-icons/hi';
 import { MdOutlinePayments } from 'react-icons/md';
 import { PayPalScriptProvider, PayPalButtons } from '@paypal/react-paypal-js';
+import { PAYPAL_CLIENT_ID, RAZORPAY_KEY_ID, loadRazorpayScript } from '../config/paymentConfig';
 
 export default function Billing() {
   const { user, openBuyHoursModal } = useOutletContext();
@@ -69,16 +70,9 @@ export default function Billing() {
     }
   };
 
-  const handlePayment = async (projectsToPay) => {
+  const fetchProjects = useCallback(async () => {
     try {
-      setIsPaying(true);
       const token = localStorage.getItem('token');
-      for (const p of projectsToPay) {
-        await fetch(`${import.meta.env.VITE_API_URL}/projects/${p._id}/pay`, {
-          method: 'PUT',
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
-      }
       const res = await fetch(`${import.meta.env.VITE_API_URL}/projects`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -87,32 +81,146 @@ export default function Billing() {
         setProjects(data);
       }
     } catch (err) {
-      console.error('Error processing payment', err);
+      console.error('Error fetching projects', err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const handleRazorpayInvoicePayment = async (projectsToPay, amount) => {
+    if (!amount || Number(amount) <= 0) return;
+    try {
+      setIsPaying(true);
+      const scriptLoaded = await loadRazorpayScript();
+      if (!scriptLoaded) {
+        alert('Could not load Razorpay SDK. Please check your internet connection.');
+        setIsPaying(false);
+        return;
+      }
+
+      const token = localStorage.getItem('token');
+      const orderRes = await fetch(`${import.meta.env.VITE_API_URL}/payments/razorpay/create-order`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          amount: Number(amount).toFixed(2),
+          currency: 'USD',
+          receipt: `inv_${Date.now()}`
+        })
+      });
+
+      const orderData = await orderRes.json();
+      if (!orderRes.ok) {
+        throw new Error(orderData.message || 'Failed to create payment order');
+      }
+
+      const options = {
+        key: RAZORPAY_KEY_ID,
+        amount: orderData.amount,
+        currency: orderData.currency,
+        name: 'ConvertScanToCAD',
+        description: `Payment for ${projectsToPay.length} project invoice(s)`,
+        order_id: orderData.id,
+        handler: async function (response) {
+          try {
+            const verifyRes = await fetch(`${import.meta.env.VITE_API_URL}/payments/razorpay/verify`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+              },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+                purpose: 'project_invoice',
+                projectIds: projectsToPay.map(p => p._id),
+                amount: Number(amount)
+              })
+            });
+
+            const verifyData = await verifyRes.json();
+            if (verifyRes.ok && verifyData.success) {
+              await fetchProjects();
+              setSelectedProjectToPay(null);
+            } else {
+              alert(verifyData.message || 'Payment verification failed');
+            }
+          } catch (err) {
+            console.error('Error verifying payment:', err);
+            alert('Error verifying payment signature');
+          } finally {
+            setIsPaying(false);
+          }
+        },
+        prefill: {
+          name: user ? `${user.firstName || ''} ${user.lastName || ''}`.trim() : '',
+          email: user?.email || '',
+          contact: user?.phoneNumber || ''
+        },
+        theme: {
+          color: '#2563eb'
+        },
+        modal: {
+          ondismiss: function () {
+            setIsPaying(false);
+          }
+        }
+      };
+
+      const rzp = new window.Razorpay(options);
+      rzp.open();
+    } catch (err) {
+      console.error('Razorpay payment error:', err);
+      alert(err.message || 'Payment failed');
+      setIsPaying(false);
+    }
+  };
+
+  const handlePayPalInvoicePayment = async (projectsToPay, amount, details, orderId) => {
+    try {
+      setIsPaying(true);
+      const token = localStorage.getItem('token');
+      await fetch(`${import.meta.env.VITE_API_URL}/payments/paypal/record`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          orderId: orderId || details?.id,
+          purpose: 'project_invoice',
+          projectIds: projectsToPay.map(p => p._id),
+          amount: Number(amount),
+          currency: 'USD',
+          details
+        })
+      });
+      await fetchProjects();
+      setSelectedProjectToPay(null);
+    } catch (err) {
+      console.error('Error recording PayPal payment', err);
+      // Fallback
+      for (const p of projectsToPay) {
+        await fetch(`${import.meta.env.VITE_API_URL}/projects/${p._id}/pay`, {
+          method: 'PUT',
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+      }
+      await fetchProjects();
+      setSelectedProjectToPay(null);
     } finally {
       setIsPaying(false);
     }
   };
 
   useEffect(() => {
-    const fetchProjects = async () => {
-      try {
-        const token = localStorage.getItem('token');
-        const res = await fetch(`${import.meta.env.VITE_API_URL}/projects`, {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setProjects(data);
-        }
-      } catch (err) {
-        console.error('Error fetching projects', err);
-      } finally {
-        setLoading(false);
-      }
-    };
     fetchProjects();
     fetchMyCoupons();
-  }, []);
+  }, [fetchProjects]);
 
   const tabs = ['Overview', 'CAD Usage History', 'Invoice History'];
 
@@ -221,7 +329,7 @@ export default function Billing() {
 
       {/* Content area */}
       {activeTab === 'Overview' && (
-        <PayPalScriptProvider options={{ "client-id": "test", currency: "USD" }}>
+        <PayPalScriptProvider options={{ "client-id": PAYPAL_CLIENT_ID, currency: "USD" }}>
         <div className="space-y-6">
           {/* Top Metrics Cards */}
           <div className={`grid grid-cols-1 ${!isFreeHoursUsed ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-6`}>
@@ -485,20 +593,36 @@ export default function Billing() {
                       {isPaying ? (
                         <div className="w-full bg-[#3b82f6] text-white font-medium py-3 rounded-md text-center shadow-sm">Processing...</div>
                       ) : (
-                        <PayPalButtons 
-                          style={{ layout: "horizontal", height: 45, label: "pay" }}
-                          createOrder={(data, actions) => {
-                            return actions.order.create({
-                              purchase_units: [{ amount: { value: totalOutstanding.toFixed(2) } }]
-                            });
-                          }}
-                          onApprove={(data, actions) => {
-                            return actions.order.capture().then(() => handlePayment(outstandingProjects));
-                          }}
-                        />
+                        <div className="space-y-2.5 w-full">
+                          <button 
+                            onClick={() => handleRazorpayInvoicePayment(outstandingProjects, totalOutstanding)}
+                            disabled={isPaying}
+                            className="w-full bg-[#2563eb] hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg shadow-sm transition-all flex items-center justify-center gap-2 text-sm"
+                          >
+                            <MdOutlinePayments size={18} /> Pay with Card / UPI / NetBanking (${totalOutstanding.toFixed(2)})
+                          </button>
+                          <div className="relative flex py-1 items-center">
+                            <div className="flex-grow border-t border-gray-200"></div>
+                            <span className="flex-shrink mx-3 text-gray-400 text-[10px] uppercase tracking-wider font-bold">Or Pay via PayPal</span>
+                            <div className="flex-grow border-t border-gray-200"></div>
+                          </div>
+                          <PayPalButtons 
+                            style={{ layout: "horizontal", height: 42, label: "pay" }}
+                            createOrder={(data, actions) => {
+                              return actions.order.create({
+                                purchase_units: [{ amount: { value: totalOutstanding.toFixed(2) } }]
+                              });
+                            }}
+                            onApprove={(data, actions) => {
+                              return actions.order.capture().then((details) => {
+                                handlePayPalInvoicePayment(outstandingProjects, totalOutstanding, details, data.orderID);
+                              });
+                            }}
+                          />
+                        </div>
                       )}
                     </div>
-                    <p className="text-[10px] text-gray-400 mt-3 text-center">Secure payment processed via PayPal</p>
+                    <p className="text-[10px] text-gray-400 mt-3 text-center">Secure 256-bit encrypted checkout via Razorpay & PayPal</p>
                   </>
                 ) : (
                   <>
@@ -571,26 +695,47 @@ export default function Billing() {
                       Processing payment...
                     </div>
                   ) : (
-                    <PayPalButtons 
-                      style={{ layout: "vertical", height: 45, label: "pay" }}
-                      createOrder={(data, actions) => {
-                        const orig = (selectedProjectToPay.billableHours || 0) * 50;
-                        const disc = selectedProjectToPay.couponApplied?.discountAmount || 0;
-                        const cost = Math.max(0, orig - disc);
-                        return actions.order.create({
-                          purchase_units: [{
-                            description: `Invoice for ${selectedProjectToPay.title}`,
-                            amount: { value: cost.toFixed(2) }
-                          }]
-                        });
-                      }}
-                      onApprove={(data, actions) => {
-                        return actions.order.capture().then(async () => {
-                          await handlePayment([selectedProjectToPay]);
-                          setSelectedProjectToPay(null);
-                        });
-                      }}
-                    />
+                    <div className="space-y-3">
+                      <button
+                        onClick={() => {
+                          const orig = (selectedProjectToPay.billableHours || 0) * 50;
+                          const disc = selectedProjectToPay.couponApplied?.discountAmount || 0;
+                          const cost = Math.max(0, orig - disc);
+                          handleRazorpayInvoicePayment([selectedProjectToPay], cost);
+                        }}
+                        disabled={isPaying}
+                        className="w-full bg-[#2563eb] hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 text-sm"
+                      >
+                        <MdOutlinePayments size={18} /> Pay with Card / UPI / NetBanking
+                      </button>
+                      <div className="relative flex py-0.5 items-center">
+                        <div className="flex-grow border-t border-gray-200"></div>
+                        <span className="flex-shrink mx-3 text-gray-400 text-[10px] uppercase tracking-wider font-bold">Or Pay via PayPal</span>
+                        <div className="flex-grow border-t border-gray-200"></div>
+                      </div>
+                      <PayPalButtons 
+                        style={{ layout: "vertical", height: 45, label: "pay" }}
+                        createOrder={(data, actions) => {
+                          const orig = (selectedProjectToPay.billableHours || 0) * 50;
+                          const disc = selectedProjectToPay.couponApplied?.discountAmount || 0;
+                          const cost = Math.max(0, orig - disc);
+                          return actions.order.create({
+                            purchase_units: [{
+                              description: `Invoice for ${selectedProjectToPay.title}`,
+                              amount: { value: cost.toFixed(2) }
+                            }]
+                          });
+                        }}
+                        onApprove={(data, actions) => {
+                          const orig = (selectedProjectToPay.billableHours || 0) * 50;
+                          const disc = selectedProjectToPay.couponApplied?.discountAmount || 0;
+                          const cost = Math.max(0, orig - disc);
+                          return actions.order.capture().then((details) => {
+                            handlePayPalInvoicePayment([selectedProjectToPay], cost, details, data.orderID);
+                          });
+                        }}
+                      />
+                    </div>
                   )}
                 </div>
               </div>

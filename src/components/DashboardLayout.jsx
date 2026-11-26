@@ -268,6 +268,7 @@ export default function DashboardLayout() {
       <BuyHoursModal 
         isOpen={isBuyHoursModalOpen} 
         onClose={() => setIsBuyHoursModalOpen(false)} 
+        user={user}
       />
     </div>
   );
