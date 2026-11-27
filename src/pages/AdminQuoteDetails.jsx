@@ -34,10 +34,29 @@ export default function AdminQuoteDetails() {
   // Coupon state
   const [couponModalOpen, setCouponModalOpen] = useState(false);
   const [userCoupons, setUserCoupons] = useState([]);
+  const [customerUser, setCustomerUser] = useState(null);
 
   const showToast = (message, type = 'success') => {
     setToast({ type, message });
     setTimeout(() => setToast(null), 3500);
+  };
+
+  const fetchCustomerDetails = async (userId) => {
+    if (!userId) return;
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/admin/users/${userId}`, {
+        headers: { 'Authorization': `Bearer ${token}`, 'x-auth-token': token }
+      });
+      if (res.ok) {
+        const uData = await res.json();
+        if (uData?.user) {
+          setCustomerUser(uData.user);
+        }
+      }
+    } catch (e) {
+      console.error('Error fetching customer details:', e);
+    }
   };
 
   const fetchUserCoupons = async (userId) => {
@@ -97,8 +116,10 @@ export default function AdminQuoteDetails() {
           }
           setEstimatedHours(initialHours);
 
-          if (data.userId?._id || data.userId) {
-            fetchUserCoupons(data.userId?._id || data.userId);
+          const uId = data.userId?._id || data.userId;
+          if (uId) {
+            fetchUserCoupons(uId);
+            fetchCustomerDetails(uId);
           }
         } else {
           navigate('/admin/dashboard');
@@ -120,10 +141,20 @@ export default function AdminQuoteDetails() {
         }
       };
       
+      const handleUserUpdate = (updatedUser) => {
+        setCustomerUser(prev => {
+          if (!prev) return updatedUser;
+          if (updatedUser._id === prev._id) return updatedUser;
+          return prev;
+        });
+      };
+      
       socket.on('projectUpdated', handleProjectUpdate);
+      socket.on('userUpdated', handleUserUpdate);
       
       return () => {
         socket.off('projectUpdated', handleProjectUpdate);
+        socket.off('userUpdated', handleUserUpdate);
       };
     }
   }, [id, navigate, socket]);
@@ -154,7 +185,7 @@ export default function AdminQuoteDetails() {
   const totalHours = Object.values(estimatedHours).reduce((a, b) => a + b, 0);
   
   // Calculate free hours
-  const userFreeHours = project?.userId?.freeHoursRemaining || 0;
+  const userFreeHours = customerUser?.freeHoursRemaining ?? project?.userId?.freeHoursRemaining ?? 0;
   const wantsFreeHours = project?.useFreeHours && project.useFreeHours.startsWith('Yes');
   const freeHoursApplied = wantsFreeHours ? Math.min(totalHours, userFreeHours) : 0;
   const billableHours = totalHours - freeHoursApplied;

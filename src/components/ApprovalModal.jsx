@@ -4,7 +4,7 @@ import { BsFileEarmarkArrowUp, BsBank } from 'react-icons/bs';
 import { MdOutlinePayments } from 'react-icons/md';
 import { FaBolt, FaCheckCircle } from 'react-icons/fa';
 import { PayPalScriptProvider, PayPalButtons } from "@paypal/react-paypal-js";
-import { PAYPAL_CLIENT_ID, RAZORPAY_KEY_ID, loadRazorpayScript } from '../config/paymentConfig';
+import { PAYPAL_CLIENT_ID } from '../config/paymentConfig';
 
 const BANK_ACCOUNTS = {
   USD: {
@@ -156,91 +156,6 @@ export default function ApprovalModal({ isOpen, onClose, project, onApprovePO, o
     onApprovePayment();
   };
 
-  const handleRazorpayPayment = async () => {
-    if (totalCost <= 0) {
-      return handleApproveWithPayment();
-    }
-
-    try {
-      setIsProcessingPayment(true);
-      const scriptLoaded = await loadRazorpayScript();
-      if (!scriptLoaded) {
-        alert('Could not load Razorpay SDK. Please check your internet connection.');
-        setIsProcessingPayment(false);
-        return;
-      }
-
-      const token = localStorage.getItem('token');
-      const orderRes = await fetch(`${import.meta.env.VITE_API_URL}/payments/razorpay/create-order`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          amount: totalCost.toFixed(2),
-          currency: 'USD',
-          receipt: `quote_${project._id.substring(project._id.length - 8)}`
-        })
-      });
-
-      const orderData = await orderRes.json();
-      if (!orderRes.ok) {
-        throw new Error(orderData.message || 'Failed to create payment order');
-      }
-
-      const options = {
-        key: RAZORPAY_KEY_ID,
-        amount: orderData.amount,
-        currency: orderData.currency,
-        name: 'ConvertScanToCAD',
-        description: `Approval Payment for ${project.title}`,
-        order_id: orderData.id,
-        handler: async function (response) {
-          try {
-            await fetch(`${import.meta.env.VITE_API_URL}/payments/razorpay/verify`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`
-              },
-              body: JSON.stringify({
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-                purpose: 'quote_approval',
-                projectId: project._id,
-                amount: totalCost
-              })
-            });
-
-            await handleApproveWithPayment();
-          } catch (err) {
-            console.error('Error verifying payment:', err);
-            await handleApproveWithPayment();
-          } finally {
-            setIsProcessingPayment(false);
-          }
-        },
-        theme: {
-          color: '#2563eb'
-        },
-        modal: {
-          ondismiss: function () {
-            setIsProcessingPayment(false);
-          }
-        }
-      };
-
-      const rzp = new window.Razorpay(options);
-      rzp.open();
-    } catch (err) {
-      console.error('Razorpay payment error:', err);
-      alert(err.message || 'Payment initiation failed');
-      setIsProcessingPayment(false);
-    }
-  };
-
   const handlePayPalApproved = async (data, details) => {
     try {
       setIsProcessingPayment(true);
@@ -310,8 +225,8 @@ export default function ApprovalModal({ isOpen, onClose, project, onApprovePO, o
   const currentBank = BANK_ACCOUNTS[selectedBankCurrency] || BANK_ACCOUNTS.USD;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-7xl max-h-[92vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-7xl max-h-[92vh] overflow-y-auto my-auto">
         
         {/* Header */}
         <div className="px-8 py-6 border-b border-gray-100 flex justify-between items-start">
@@ -538,19 +453,7 @@ export default function ApprovalModal({ isOpen, onClose, project, onApprovePO, o
                       Processing payment...
                     </div>
                   ) : (
-                    <div className="mb-3 space-y-2.5">
-                      <button
-                        onClick={handleRazorpayPayment}
-                        disabled={isProcessingPayment}
-                        className="w-full bg-[#2563eb] hover:bg-blue-700 text-white font-bold py-3 px-3 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 text-xs"
-                      >
-                        <MdOutlinePayments size={16} /> Pay with Card / UPI / NetBanking
-                      </button>
-                      <div className="relative flex py-0.5 items-center">
-                        <div className="flex-grow border-t border-gray-200"></div>
-                        <span className="flex-shrink mx-2 text-gray-400 text-[10px] uppercase tracking-wider font-bold">Or PayPal</span>
-                        <div className="flex-grow border-t border-gray-200"></div>
-                      </div>
+                    <div className="mb-3">
                       <div className="relative z-10 w-full min-h-[42px]">
                         <PayPalScriptProvider options={{ "client-id": PAYPAL_CLIENT_ID, currency: "USD" }}>
                           <PayPalButtons

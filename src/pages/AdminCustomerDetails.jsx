@@ -160,7 +160,7 @@ export default function AdminCustomerDetails() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 p-6 bg-gray-50 rounded-xl">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-6 p-6 bg-gray-50 rounded-xl">
           <div>
             <h3 className="text-xs font-semibold text-gray-400 mb-2 uppercase tracking-wide">Contact Information</h3>
             <p className="text-sm font-medium text-gray-800 mb-1">{user.email}</p>
@@ -170,6 +170,11 @@ export default function AdminCustomerDetails() {
             <h3 className="text-xs font-semibold text-gray-400 mb-2 uppercase tracking-wide">Company Information</h3>
             <p className="text-sm font-medium text-gray-800 mb-1">Individual</p>
             <p className="text-sm text-gray-500">Not specified</p>
+          </div>
+          <div>
+            <h3 className="text-xs font-semibold text-gray-400 mb-2 uppercase tracking-wide">CAD Free Hours</h3>
+            <p className="text-sm font-bold text-green-600 mb-1">{user.freeHoursRemaining ?? 0} hrs remaining</p>
+            <p className="text-xs text-gray-500">Account Balance</p>
           </div>
           <div>
             <h3 className="text-xs font-semibold text-gray-400 mb-2 uppercase tracking-wide">Account Status</h3>

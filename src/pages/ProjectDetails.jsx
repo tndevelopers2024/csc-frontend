@@ -6,13 +6,12 @@ import {
   FiLink
 } from 'react-icons/fi';
 import { BiScan } from 'react-icons/bi';
-import { MdOutlinePayments } from 'react-icons/md';
 import StlViewer from '../components/StlViewer';
 import ApprovalModal from '../components/ApprovalModal';
 import RevisionModal from '../components/RevisionModal';
 import { useSocket } from '../context/SocketContext';
 import { PayPalScriptProvider, PayPalButtons } from "@paypal/react-paypal-js";
-import { PAYPAL_CLIENT_ID, RAZORPAY_KEY_ID, loadRazorpayScript } from '../config/paymentConfig';
+import { PAYPAL_CLIENT_ID } from '../config/paymentConfig';
 
 export default function ProjectDetails() {
   const { id } = useParams();
@@ -182,108 +181,6 @@ export default function ProjectDetails() {
     console.log("Revision requested:", data);
     setRevisionModalOpen(false);
     await updateProjectStatus('Revision Requested', null, data);
-  };
-
-  const handleRazorpayInvoicePayment = async () => {
-    const originalCost = (project.billableHours || 0) * 50;
-    const discount = project.couponApplied?.discountAmount || 0;
-    const totalCost = Math.max(0, originalCost - discount);
-    if (totalCost <= 0) return;
-
-    try {
-      setIsProcessingPayment(true);
-      const scriptLoaded = await loadRazorpayScript();
-      if (!scriptLoaded) {
-        alert('Could not load Razorpay SDK. Please check your internet connection.');
-        setIsProcessingPayment(false);
-        return;
-      }
-
-      const token = localStorage.getItem('token');
-      const orderRes = await fetch(`${import.meta.env.VITE_API_URL}/payments/razorpay/create-order`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          amount: totalCost.toFixed(2),
-          currency: 'USD',
-          receipt: `inv_${project._id.substring(project._id.length - 8)}`
-        })
-      });
-
-      const orderData = await orderRes.json();
-      if (!orderRes.ok) {
-        throw new Error(orderData.message || 'Failed to create payment order');
-      }
-
-      const options = {
-        key: RAZORPAY_KEY_ID,
-        amount: orderData.amount,
-        currency: orderData.currency,
-        name: 'ConvertScanToCAD',
-        description: `Invoice for ${project.title}`,
-        order_id: orderData.id,
-        handler: async function (response) {
-          try {
-            const verifyRes = await fetch(`${import.meta.env.VITE_API_URL}/payments/razorpay/verify`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`
-              },
-              body: JSON.stringify({
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-                purpose: 'project_invoice',
-                projectId: project._id,
-                amount: totalCost
-              })
-            });
-
-            const verifyData = await verifyRes.json();
-            if (verifyRes.ok && verifyData.success) {
-              const refreshed = await fetch(`${import.meta.env.VITE_API_URL}/projects/${id}`, {
-                headers: { 'Authorization': `Bearer ${token}` }
-              });
-              if (refreshed.ok) {
-                const refreshedData = await refreshed.json();
-                setProject(refreshedData);
-              }
-            } else {
-              alert(verifyData.message || 'Payment verification failed');
-            }
-          } catch (err) {
-            console.error('Error verifying payment:', err);
-            alert('Error verifying payment signature');
-          } finally {
-            setIsProcessingPayment(false);
-          }
-        },
-        prefill: {
-          name: user ? `${user.firstName || ''} ${user.lastName || ''}`.trim() : '',
-          email: user?.email || '',
-          contact: user?.phoneNumber || ''
-        },
-        theme: {
-          color: '#2563eb'
-        },
-        modal: {
-          ondismiss: function () {
-            setIsProcessingPayment(false);
-          }
-        }
-      };
-
-      const rzp = new window.Razorpay(options);
-      rzp.open();
-    } catch (err) {
-      console.error('Razorpay payment error:', err);
-      alert(err.message || 'Payment failed');
-      setIsProcessingPayment(false);
-    }
   };
 
   const handlePayPalInvoicePayment = async (details, orderId) => {
@@ -1308,18 +1205,6 @@ export default function ProjectDetails() {
                   </div>
                 ) : (
                   <div className="w-full space-y-3">
-                    <button
-                      onClick={handleRazorpayInvoicePayment}
-                      disabled={isProcessingPayment}
-                      className="w-full bg-[#2563eb] hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 text-sm"
-                    >
-                      <MdOutlinePayments size={18} /> Pay with Card / UPI / NetBanking
-                    </button>
-                    <div className="relative flex py-0.5 items-center">
-                      <div className="flex-grow border-t border-gray-200"></div>
-                      <span className="flex-shrink mx-3 text-gray-400 text-[10px] uppercase tracking-wider font-bold">Or Pay with PayPal</span>
-                      <div className="flex-grow border-t border-gray-200"></div>
-                    </div>
                     <div className="w-full relative z-10 min-h-[48px]">
                       <PayPalScriptProvider options={{ "client-id": PAYPAL_CLIENT_ID, currency: "USD" }}>
                         <PayPalButtons
@@ -1353,7 +1238,7 @@ export default function ProjectDetails() {
                     </div>
                   </div>
                 )}
-                <p className="text-[10px] text-gray-400 mt-3 text-center">Secure 256-bit encrypted checkout via Razorpay & PayPal</p>
+                <p className="text-[10px] text-gray-400 mt-3 text-center">Secure payment processed via PayPal</p>
               </div>
             )}
 
