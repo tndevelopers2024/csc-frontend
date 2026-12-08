@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { FiFileText, FiAlertCircle } from 'react-icons/fi';
 import ApprovalModal from '../components/ApprovalModal';
 import RevisionModal from '../components/RevisionModal';
+import { isPoRejectedByAdmin } from '../utils/projectStatus';
 
 export default function Quotations() {
   const navigate = useNavigate();
@@ -117,7 +118,7 @@ export default function Quotations() {
     await updateProjectStatus('Revision Requested', null, data);
   };
 
-  const renderStatus = (status) => {
+  const renderStatus = (status, rawProject) => {
     switch (status) {
       case 'Quote Ready':
         return <span className="px-3 py-1.5 bg-orange-50 text-orange-600 rounded-md text-xs font-bold shadow-sm border border-orange-100">Quote ready</span>;
@@ -133,14 +134,18 @@ export default function Quotations() {
       case 'Pending Quote':
         return <span className="px-3 py-1.5 bg-yellow-50 text-yellow-600 rounded-md text-xs font-bold shadow-sm border border-yellow-100">Pending</span>;
       case 'Rejected':
-        return <span className="px-3 py-1.5 bg-red-50 text-red-600 rounded-md text-xs font-bold shadow-sm border border-red-100">Rejected</span>;
+        return (
+          <span className="px-3 py-1.5 bg-red-50 text-red-600 rounded-md text-xs font-bold shadow-sm border border-red-100">
+            {isPoRejectedByAdmin(rawProject) ? 'PO Rejected' : 'Rejected'}
+          </span>
+        );
       default:
         return <span className="px-3 py-1.5 bg-gray-50 text-gray-600 rounded-md text-xs font-bold shadow-sm border border-gray-200">{status}</span>;
     }
   };
 
   const renderActions = (status, rawId, rawProject) => {
-    if (status === 'Quote Ready') {
+    if (status === 'Quote Ready' || isPoRejectedByAdmin(rawProject)) {
       return (
         <div className="flex flex-col gap-2 w-32">
           <button onClick={() => handleActionClick(rawId, 'Approved', rawProject)} className="bg-[#10b981] hover:bg-emerald-600 text-white font-semibold py-1.5 px-3 text-xs rounded transition-colors">Approve</button>
@@ -216,7 +221,7 @@ export default function Quotations() {
                     </td>
                     <td className="py-6 px-6 text-sm text-gray-600">{quote.date}</td>
                     <td className="py-6 px-6">
-                      {renderStatus(quote.status)}
+                      {renderStatus(quote.status, quote.rawProject)}
                     </td>
                     <td className="py-6 px-6 text-sm text-gray-600 text-center">{quote.hours}</td>
                     <td className="py-6 px-6 text-sm font-bold text-gray-900 text-center">{quote.price}</td>

@@ -6,12 +6,13 @@ import {
   FiLink
 } from 'react-icons/fi';
 import { BiScan } from 'react-icons/bi';
+import { BsBank } from 'react-icons/bs';
 import StlViewer from '../components/StlViewer';
 import ApprovalModal from '../components/ApprovalModal';
 import RevisionModal from '../components/RevisionModal';
+import BankTransferPanel from '../components/BankTransferPanel';
 import { useSocket } from '../context/SocketContext';
-import { PayPalScriptProvider, PayPalButtons } from "@paypal/react-paypal-js";
-import { PAYPAL_CLIENT_ID } from '../config/paymentConfig';
+import { isPoRejectedByAdmin } from '../utils/projectStatus';
 
 export default function ProjectDetails() {
   const { id } = useParams();
@@ -28,6 +29,8 @@ export default function ProjectDetails() {
   const [issueErrorMsg, setIssueErrorMsg] = useState('');
   const [selectedStlIndex, setSelectedStlIndex] = useState(0);
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [isInvoiceBankModalOpen, setInvoiceBankModalOpen] = useState(false);
+  const [hasPendingInvoiceTransfer, setHasPendingInvoiceTransfer] = useState(false);
 
   // Modals state
   const [isApprovalModalOpen, setApprovalModalOpen] = useState(false);
@@ -57,7 +60,29 @@ export default function ProjectDetails() {
       }
     };
     
+    const fetchPendingTransfer = async () => {
+      try {
+        const token = localStorage.getItem('token');
+        const res = await fetch(`${import.meta.env.VITE_API_URL}/payments/my-invoice-requests`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const reqs = await res.json();
+          const isPending = reqs.some(
+            (r) => r.status === 'pending' && (
+              r.projectId === id ||
+              (Array.isArray(r.projectIds) && r.projectIds.includes(id))
+            )
+          );
+          setHasPendingInvoiceTransfer(isPending);
+        }
+      } catch (err) {
+        console.error('Error checking invoice transfer status:', err);
+      }
+    };
+    
     fetchProject();
+    fetchPendingTransfer();
     
     if (socket) {
       const handleProjectUpdate = (updatedProject) => {
@@ -67,9 +92,11 @@ export default function ProjectDetails() {
       };
       
       socket.on('projectUpdated', handleProjectUpdate);
+      socket.on('invoicePaymentUpdated', fetchPendingTransfer);
       
       return () => {
         socket.off('projectUpdated', handleProjectUpdate);
+        socket.off('invoicePaymentUpdated', fetchPendingTransfer);
       };
     }
   }, [id, navigate, socket]);
@@ -183,63 +210,31 @@ export default function ProjectDetails() {
     await updateProjectStatus('Revision Requested', null, data);
   };
 
-  const handlePayPalInvoicePayment = async (details, orderId) => {
-    const originalCost = (project.billableHours || 0) * 50;
-    const discount = project.couponApplied?.discountAmount || 0;
-    const totalCost = Math.max(0, originalCost - discount);
-
+  const handleBankTransferInvoicePayment = async ({ bankCurrency, receiptFile }) => {
     try {
       setIsProcessingPayment(true);
       const token = localStorage.getItem('token');
-      await fetch(`${import.meta.env.VITE_API_URL}/payments/paypal/record`, {
+      const formData = new FormData();
+      formData.append('projectIds', JSON.stringify([project._id]));
+      formData.append('bankCurrency', bankCurrency);
+      formData.append('receiptFile', receiptFile);
+
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/payments/bank-transfer/project-invoice`, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({
-          orderId,
-          purpose: 'project_invoice',
-          projectId: project._id,
-          amount: totalCost,
-          currency: 'USD',
-          details
-        })
+        body: formData
       });
-
-      const refreshed = await fetch(`${import.meta.env.VITE_API_URL}/projects/${id}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (refreshed.ok) {
-        const refreshedData = await refreshed.json();
-        setProject(refreshedData);
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to submit bank transfer proof.');
       }
-    } catch (err) {
-      console.error('Error recording PayPal payment:', err);
-      handleInvoicePayment(); // fallback
+
+      setHasPendingInvoiceTransfer(true);
+      setInvoiceBankModalOpen(false);
     } finally {
       setIsProcessingPayment(false);
-    }
-  };
-
-  const handleInvoicePayment = async () => {
-    try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`${import.meta.env.VITE_API_URL}/projects/${project._id}/pay`, {
-        method: 'PUT',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setProject(data.project);
-      } else {
-        alert('Payment recording failed, please contact support.');
-      }
-    } catch (err) {
-      console.error(err);
-      alert('Error recording payment');
     }
   };
 
@@ -281,6 +276,8 @@ export default function ProjectDetails() {
 
   // --- RENDER QUOTE PHASE LAYOUT (Pre-approval) ---
   const renderQuotePhaseLayout = () => {
+    const poRejectedByAdmin = isPoRejectedByAdmin(project);
+
     return (
       <div className="max-w-7xl mx-auto pb-12 font-sans bg-[#f9fafb] min-h-screen -mt-6 pt-6 px-4">
         
@@ -316,7 +313,7 @@ export default function ProjectDetails() {
                 </span>
               ) : project.status === 'Rejected' ? (
                 <span className="ml-4 px-2 py-0.5 bg-red-50 text-red-600 border border-red-200 flex items-center gap-1 rounded font-bold normal-case tracking-normal">
-                  <FiX strokeWidth={3} /> PO Rejected
+                  <FiX strokeWidth={3} /> {poRejectedByAdmin ? 'PO Rejected' : 'Quote Rejected'}
                 </span>
               ) : (
                 <span className="ml-4 px-2 py-0.5 bg-gray-50 text-gray-600 border border-gray-200 flex items-center gap-1 rounded font-bold normal-case tracking-normal">
@@ -325,12 +322,12 @@ export default function ProjectDetails() {
               )}
             </div>
             <h1 className="text-3xl font-bold text-gray-900 leading-tight">
-              Project Details — <br/> {project.title}
+              Project Details - <br/> {project.title}
             </h1>
           </div>
 
           <div className="flex flex-col gap-3 w-[320px]">
-            {project.status === 'Quote Ready' && (
+            {(project.status === 'Quote Ready' || poRejectedByAdmin) && (
               <>
                 <div className="flex gap-3">
                   <button 
@@ -1188,59 +1185,76 @@ export default function ProjectDetails() {
             </div>
 
             {/* Pay Now block */}
-            {project.billableHours > 0 && project.poFile && (
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 flex flex-col items-center">
-                <h3 className="text-sm font-bold text-gray-900 mb-1">Invoice Payment</h3>
-                <p className="text-xs text-gray-400 font-medium mb-4">Pay your project invoice balance securely.</p>
-                {project.couponApplied?.code && (
-                  <div className="mb-3 w-full bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg p-2.5 text-xs flex justify-between items-center">
-                    <span>Coupon applied: <strong className="font-mono">{project.couponApplied.code}</strong></span>
-                    <span className="font-bold">-${project.couponApplied.discountAmount}</span>
-                  </div>
-                )}
-                
-                {isProcessingPayment ? (
-                  <div className="w-full bg-[#3b82f6] text-white font-medium py-3 rounded-xl text-center shadow-sm text-sm">
-                    Processing payment...
-                  </div>
-                ) : (
-                  <div className="w-full space-y-3">
-                    <div className="w-full relative z-10 min-h-[48px]">
-                      <PayPalScriptProvider options={{ "client-id": PAYPAL_CLIENT_ID, currency: "USD" }}>
-                        <PayPalButtons
-                          style={{ layout: "vertical", shape: "rect", height: 48, label: "pay" }}
-                          createOrder={(data, actions) => {
-                            const originalCost = (project.billableHours || 0) * 50;
-                            const discount = project.couponApplied?.discountAmount || 0;
-                            const totalCost = Math.max(0, originalCost - discount);
-                            return actions.order.create({
-                              purchase_units: [
-                                {
-                                  description: `Project Invoice ${shortId}`,
-                                  amount: {
-                                    value: totalCost.toFixed(2),
-                                  },
-                                },
-                              ],
-                            });
-                          }}
-                          onApprove={(data, actions) => {
-                            return actions.order.capture().then((details) => {
-                              handlePayPalInvoicePayment(details, data.orderID);
-                            });
-                          }}
-                          onError={(err) => {
-                            console.error("PayPal Checkout Error:", err);
-                            alert("There was an error processing your payment. Please try again.");
-                          }}
-                        />
-                      </PayPalScriptProvider>
+            {project.billableHours > 0 && project.poFile && (() => {
+              const originalCost = (project.billableHours || 0) * 50;
+              const discount = project.couponApplied?.discountAmount || 0;
+              const totalCost = Math.max(0, originalCost - discount);
+
+              return (
+                <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 flex flex-col items-center">
+                  <h3 className="text-sm font-bold text-gray-900 mb-1">Invoice Payment</h3>
+                  <p className="text-xs text-gray-400 font-medium mb-4 text-center">Settle your project invoice via Bank to Bank Transfer.</p>
+                  {project.couponApplied?.code && (
+                    <div className="mb-3 w-full bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg p-2.5 text-xs flex justify-between items-center">
+                      <span>Coupon applied: <strong className="font-mono">{project.couponApplied.code}</strong></span>
+                      <span className="font-bold">-${project.couponApplied.discountAmount}</span>
                     </div>
-                  </div>
-                )}
-                <p className="text-[10px] text-gray-400 mt-3 text-center">Secure payment processed via PayPal</p>
-              </div>
-            )}
+                  )}
+
+                  {hasPendingInvoiceTransfer ? (
+                    <div className="w-full bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-3 text-center text-xs font-semibold flex items-center justify-center gap-2">
+                      <FiClock size={14} className="shrink-0" /> Bank transfer proof submitted — awaiting admin verification
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setInvoiceBankModalOpen(true)}
+                      className="w-full bg-[#0f766e] hover:bg-[#115e59] text-white font-bold py-3 px-4 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 text-sm cursor-pointer"
+                    >
+                      <BsBank size={16} /> Pay ${totalCost.toFixed(2)} via Bank Transfer
+                    </button>
+                  )}
+                  <p className="text-[10px] text-gray-400 mt-3 text-center">Direct corporate bank transfer with receipt verification</p>
+
+                  {isInvoiceBankModalOpen && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 overflow-y-auto">
+                      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden my-auto">
+                        <div className="p-5 sm:p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50 shrink-0">
+                          <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 bg-emerald-50 text-emerald-600 rounded-lg flex items-center justify-center shrink-0">
+                              <BsBank size={18} />
+                            </div>
+                            <div>
+                              <h3 className="text-lg font-bold text-gray-900">Pay Project Invoice</h3>
+                              <p className="text-xs text-gray-500 font-mono mt-0.5">{shortId} • {project.title}</p>
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => setInvoiceBankModalOpen(false)}
+                            className="text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-200 transition-colors"
+                          >
+                            <FiX size={20} />
+                          </button>
+                        </div>
+
+                        <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1">
+                          <div className="bg-gray-50 rounded-xl p-4 border border-gray-100 flex justify-between items-center text-sm font-bold text-gray-900">
+                            <span>Total Amount Due</span>
+                            <span className="text-xl font-bold text-emerald-600">${totalCost.toFixed(2)}</span>
+                          </div>
+
+                          <BankTransferPanel
+                            amount={totalCost}
+                            isProcessing={isProcessingPayment}
+                            onSubmit={handleBankTransferInvoicePayment}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
           </div>
 

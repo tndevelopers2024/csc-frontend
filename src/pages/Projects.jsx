@@ -161,7 +161,7 @@ export default function Projects() {
       case 'Ongoing':
         return 'CAD Production';
       case 'Approved':
-        return 'Quote Approved — Queued for CAD';
+        return 'Quote Approved - Queued for CAD';
       case 'Quote Ready':
       case 'Quoted':
         return 'Quote Pending Approval';

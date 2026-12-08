@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { BiHomeAlt, BiUser, BiCog, BiLogOut, BiBell, BiSupport, BiHelpCircle } from 'react-icons/bi';
+import { BiHomeAlt, BiUser, BiCog, BiLogOut, BiBell, BiSupport, BiHelpCircle, BiTimeFive } from 'react-icons/bi';
 import { FiDownload } from 'react-icons/fi';
 import { IoIosArrowBack, IoIosArrowForward } from 'react-icons/io';
 import { useSocket } from '../context/SocketContext';
@@ -11,6 +11,7 @@ export default function AdminLayout() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [user, setUser] = useState(null);
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
+  const [pendingHoursCount, setPendingHoursCount] = useState(0);
   const socket = useSocket();
 
   useEffect(() => {
@@ -45,8 +46,42 @@ export default function AdminLayout() {
   }, [navigate]);
 
   useEffect(() => {
+    const fetchPendingTransfers = async () => {
+      try {
+        const token = localStorage.getItem('token');
+        if (!token) return;
+        const headers = { 'Authorization': `Bearer ${token}`, 'x-auth-token': token };
+        const [hoursRes, invoicesRes] = await Promise.all([
+          fetch(`${import.meta.env.VITE_API_URL}/admin/hour-purchases`, { headers }),
+          fetch(`${import.meta.env.VITE_API_URL}/admin/invoice-payments`, { headers })
+        ]);
+        let count = 0;
+        if (hoursRes.ok) {
+          const hList = await hoursRes.json();
+          count += hList.filter(item => item.status === 'pending').length;
+        }
+        if (invoicesRes.ok) {
+          const iList = await invoicesRes.json();
+          count += iList.filter(item => item.status === 'pending').length;
+        }
+        setPendingHoursCount(count);
+      } catch (err) {
+        console.error('Error fetching pending bank transfers:', err);
+      }
+    };
+
+    if (user && user.role === 'admin') {
+      fetchPendingTransfers();
+    }
+
     if (socket && user && user.role === 'admin') {
       socket.emit('joinRoom', 'admin');
+      socket.on('hoursPurchaseUpdated', fetchPendingTransfers);
+      socket.on('invoicePaymentUpdated', fetchPendingTransfers);
+      return () => {
+        socket.off('hoursPurchaseUpdated', fetchPendingTransfers);
+        socket.off('invoicePaymentUpdated', fetchPendingTransfers);
+      };
     }
   }, [socket, user]);
 
@@ -76,6 +111,7 @@ export default function AdminLayout() {
   const navItems = [
     { name: 'Dashboard', icon: <BiHomeAlt />, path: '/admin/dashboard' },
     { name: 'Customers', icon: <BiUser />, path: '/admin/customers' },
+    { name: 'Bank Transfers', icon: <BiTimeFive />, path: '/admin/hour-purchases', badge: pendingHoursCount },
     { name: 'Support Tickets', icon: <BiSupport />, path: '/admin/tickets' },
     { name: 'Configurations', icon: <BiCog />, path: '/admin/configurations' },
   ];
@@ -155,10 +191,17 @@ export default function AdminLayout() {
               <NavLink
                 key={index}
                 to={item.path}
-                className={({ isActive }) => `flex items-center px-3 py-3 rounded-md transition-colors ${isActive ? 'text-blue-600 font-semibold bg-blue-50' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'}`}
+                className={({ isActive }) => `flex items-center justify-between px-3 py-3 rounded-md transition-colors ${isActive ? 'text-blue-600 font-semibold bg-blue-50' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'}`}
               >
-                <div className="text-xl shrink-0">{item.icon}</div>
-                {isSidebarOpen && <span className="ml-3 text-sm">{item.name}</span>}
+                <div className="flex items-center">
+                  <div className="text-xl shrink-0">{item.icon}</div>
+                  {isSidebarOpen && <span className="ml-3 text-sm">{item.name}</span>}
+                </div>
+                {isSidebarOpen && item.badge > 0 && (
+                  <span className="px-2 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-800 rounded-full">
+                    {item.badge}
+                  </span>
+                )}
               </NavLink>
             ))}
             

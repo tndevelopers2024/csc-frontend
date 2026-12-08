@@ -4,16 +4,21 @@ import { FiCalendar, FiFileText, FiCheckCircle, FiSearch, FiChevronDown, FiClock
 import { BiHistory, BiReceipt, BiDownload } from 'react-icons/bi';
 import { HiOutlineDocumentText } from 'react-icons/hi';
 import { MdOutlinePayments } from 'react-icons/md';
-import { PayPalScriptProvider, PayPalButtons } from '@paypal/react-paypal-js';
-import { PAYPAL_CLIENT_ID } from '../config/paymentConfig';
+import { BsBank } from 'react-icons/bs';
+import { useSocket } from '../context/SocketContext';
+import BankTransferPanel from '../components/BankTransferPanel';
 
 export default function Billing() {
   const { user, openBuyHoursModal } = useOutletContext();
+  const socket = useSocket();
   const [activeTab, setActiveTab] = useState('Overview');
   const [projects, setProjects] = useState([]);
+  const [hourRequests, setHourRequests] = useState([]);
+  const [invoiceRequests, setInvoiceRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isPaying, setIsPaying] = useState(false);
-  const [selectedProjectToPay, setSelectedProjectToPay] = useState(null);
+  const [selectedProjectsToPay, setSelectedProjectsToPay] = useState(null);
+  const [paymentToast, setPaymentToast] = useState(null);
 
   // Coupon state
   const [couponCode, setCouponCode] = useState('');
@@ -87,47 +92,84 @@ export default function Billing() {
     }
   }, []);
 
-  const handlePayPalInvoicePayment = async (projectsToPay, amount, details, orderId) => {
+  const handleBankTransferInvoicePayment = async (projectsToPay, { bankCurrency, receiptFile }) => {
+    setIsPaying(true);
     try {
-      setIsPaying(true);
       const token = localStorage.getItem('token');
-      await fetch(`${import.meta.env.VITE_API_URL}/payments/paypal/record`, {
+      const formData = new FormData();
+      formData.append('projectIds', JSON.stringify(projectsToPay.map(p => p._id)));
+      formData.append('bankCurrency', bankCurrency);
+      formData.append('receiptFile', receiptFile);
+
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/payments/bank-transfer/project-invoice`, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({
-          orderId: orderId || details?.id,
-          purpose: 'project_invoice',
-          projectIds: projectsToPay.map(p => p._id),
-          amount: Number(amount),
-          currency: 'USD',
-          details
-        })
+        body: formData
       });
-      await fetchProjects();
-      setSelectedProjectToPay(null);
-    } catch (err) {
-      console.error('Error recording PayPal payment', err);
-      // Fallback
-      for (const p of projectsToPay) {
-        await fetch(`${import.meta.env.VITE_API_URL}/projects/${p._id}/pay`, {
-          method: 'PUT',
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to submit bank transfer proof.');
       }
-      await fetchProjects();
-      setSelectedProjectToPay(null);
+
+      await fetchInvoiceRequests();
+      setSelectedProjectsToPay(null);
+      setPaymentToast(data.message || 'Bank transfer proof submitted! Invoice will be marked paid after admin verification.');
+      setTimeout(() => setPaymentToast(null), 5000);
     } finally {
       setIsPaying(false);
     }
   };
 
+  const fetchHourRequests = useCallback(async () => {
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/payments/my-hour-requests`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setHourRequests(data);
+      }
+    } catch (err) {
+      console.error('Error fetching hour purchase requests', err);
+    }
+  }, []);
+
+  const fetchInvoiceRequests = useCallback(async () => {
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/payments/my-invoice-requests`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setInvoiceRequests(data);
+      }
+    } catch (err) {
+      console.error('Error fetching invoice requests', err);
+    }
+  }, []);
+
   useEffect(() => {
     fetchProjects();
     fetchMyCoupons();
-  }, [fetchProjects]);
+    fetchHourRequests();
+    fetchInvoiceRequests();
+
+    if (socket) {
+      socket.on('hoursPurchaseUpdated', fetchHourRequests);
+      socket.on('invoicePaymentUpdated', fetchInvoiceRequests);
+      socket.on('projectUpdated', fetchProjects);
+      return () => {
+        socket.off('hoursPurchaseUpdated', fetchHourRequests);
+        socket.off('invoicePaymentUpdated', fetchInvoiceRequests);
+        socket.off('projectUpdated', fetchProjects);
+      };
+    }
+  }, [fetchProjects, fetchHourRequests, fetchInvoiceRequests, socket]);
 
   const tabs = ['Overview', 'CAD Usage History', 'Invoice History'];
 
@@ -139,15 +181,23 @@ export default function Billing() {
   // Helper: whether quote was accepted and project is active/in-progress/completed (not unaccepted quotes)
   const isAcceptedOrActive = (p) => !['Pending Quote', 'Quote Ready', 'Revision Requested', 'Rejected', 'Under Review'].includes(p.status);
 
+  // Total CAD hours for a project (estimatedHours already includes freeHoursApplied + billableHours;
+  // avoids double-counting when billableHours is 0)
+  const getProjectTotalHours = (p) => (
+    p.estimatedHours > 0 ? p.estimatedHours : (p.billableHours || 0) + (p.freeHoursApplied || 0)
+  );
+
   // Helper: whether project is completed or delivered
   const isProjectCompleted = (p) => ['Completed', 'Delivered'].includes(p.status) || (p.completedFiles && p.completedFiles.length > 0);
 
-  const thisMonthProjects = projects.filter(p => {
+  const acceptedProjects = projects.filter(isAcceptedOrActive);
+
+  const thisMonthProjects = acceptedProjects.filter(p => {
     const d = new Date(p.createdAt);
-    return isAcceptedOrActive(p) && d.getMonth() === currentMonth && d.getFullYear() === currentYear;
+    return d.getMonth() === currentMonth && d.getFullYear() === currentYear;
   });
 
-  const thisMonthHours = thisMonthProjects.reduce((sum, p) => sum + (p.billableHours || p.estimatedHours || 0) + (p.freeHoursApplied || 0), 0);
+  const thisMonthHours = thisMonthProjects.reduce((sum, p) => sum + getProjectTotalHours(p), 0);
   
   const freeHoursRemaining = user?.freeHoursRemaining || 0;
   const freeHoursUsed = projects
@@ -200,6 +250,16 @@ export default function Billing() {
       return sum + Math.max(0, originalCost - discount);
     }, 0);
 
+  // Check whether a project already has a pending bank transfer verification
+  const hasPendingInvoiceTransfer = (projectId) => {
+    return invoiceRequests.some(
+      (req) => req.status === 'pending' && (
+        req.projectId === projectId ||
+        (Array.isArray(req.projectIds) && req.projectIds.includes(projectId))
+      )
+    );
+  };
+
   return (
     <div className="max-w-8xl mx-auto pb-12">
       {/* Header */}
@@ -236,8 +296,19 @@ export default function Billing() {
 
       {/* Content area */}
       {activeTab === 'Overview' && (
-        <PayPalScriptProvider options={{ "client-id": PAYPAL_CLIENT_ID, currency: "USD" }}>
+        <>
         <div className="space-y-6">
+          {paymentToast && (
+            <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FiCheckCircle className="text-emerald-600 text-base shrink-0" />
+                <span>{paymentToast}</span>
+              </div>
+              <button onClick={() => setPaymentToast(null)} className="text-emerald-700 hover:text-emerald-900">
+                <FiX size={15} />
+              </button>
+            </div>
+          )}
           {/* Top Metrics Cards */}
           <div className={`grid grid-cols-1 ${!isFreeHoursUsed ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-6`}>
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
@@ -332,6 +403,27 @@ export default function Billing() {
             )}
           </div>
 
+          {/* Pending / Recent CAD Hour Bank Transfer Requests */}
+          {hourRequests.filter(r => r.status === 'pending').length > 0 && (
+            <div className="bg-amber-50 rounded-xl border border-amber-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <FiClock className="text-amber-600 text-lg mt-0.5 shrink-0" />
+                <div>
+                  <h3 className="text-xs font-bold text-amber-900 uppercase tracking-wider">
+                    CAD Hour Bank Transfer Pending Verification
+                  </h3>
+                  <div className="text-xs text-amber-800 mt-1 space-y-0.5">
+                    {hourRequests.filter(r => r.status === 'pending').map((reqItem) => (
+                      <p key={reqItem._id}>
+                        <strong>{reqItem.hours} CAD Hour{reqItem.hours > 1 ? 's' : ''}</strong> (${Number(reqItem.amount || 0).toFixed(2)} USD via {reqItem.bankCurrency || 'USD'}) - submitted {new Date(reqItem.createdAt).toLocaleDateString('en-GB')}. Hours will be added once verified by admin.
+                      </p>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Alert Banner */}
           <div className="bg-white rounded-md shadow-sm border border-gray-200 border-l-4 border-l-[#3b82f6] p-4 flex items-center">
             <FiCalendar className="text-[#3b82f6] text-xl mr-3" />
@@ -345,7 +437,7 @@ export default function Billing() {
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex flex-col h-[520px]">
               <div className="p-4 px-5 border-b border-gray-100 flex justify-between items-center shrink-0 bg-white">
                 <div>
-                  <h2 className="text-base font-bold text-gray-900">Project Billing — {currentMonthName}</h2>
+                  <h2 className="text-base font-bold text-gray-900">Project Billing - {currentMonthName}</h2>
                   <p className="text-[11px] text-gray-500 mt-0.5">Project invoices, billing details and direct payment</p>
                 </div>
                 {currentMonthTotalDue > 0 && (
@@ -453,12 +545,18 @@ export default function Billing() {
                             </div>
 
                             {!isPaid && (
-                              <button
-                                onClick={() => setSelectedProjectToPay(p)}
-                                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] py-1.5 px-3.5 rounded-md shadow-sm transition-all flex items-center justify-center gap-1.5 self-end sm:self-auto shrink-0"
-                              >
-                                <MdOutlinePayments size={14} /> Pay Now (${finalCost.toFixed(2)})
-                              </button>
+                              hasPendingInvoiceTransfer(p._id) ? (
+                                <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-md border border-amber-200 self-end sm:self-auto shrink-0 flex items-center gap-1">
+                                  <FiClock size={11} /> Transfer Pending Verification
+                                </span>
+                              ) : (
+                                <button
+                                  onClick={() => setSelectedProjectsToPay([p])}
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] py-1.5 px-3.5 rounded-md shadow-sm transition-all flex items-center justify-center gap-1.5 self-end sm:self-auto shrink-0 cursor-pointer"
+                                >
+                                  <MdOutlinePayments size={14} /> Pay Now (${finalCost.toFixed(2)})
+                                </button>
+                              )
                             )}
                           </div>
                         </div>
@@ -497,27 +595,21 @@ export default function Billing() {
                       <span className="text-3xl font-bold text-gray-900">${totalOutstanding.toFixed(2)}</span>
                     </div>
                     <div className="w-full relative z-0">
-                      {isPaying ? (
-                        <div className="w-full bg-[#3b82f6] text-white font-medium py-3 rounded-md text-center shadow-sm">Processing...</div>
-                      ) : (
-                        <div className="w-full">
-                          <PayPalButtons 
-                            style={{ layout: "horizontal", height: 45, label: "pay" }}
-                            createOrder={(data, actions) => {
-                              return actions.order.create({
-                                purchase_units: [{ amount: { value: totalOutstanding.toFixed(2) } }]
-                              });
-                            }}
-                            onApprove={(data, actions) => {
-                              return actions.order.capture().then((details) => {
-                                handlePayPalInvoicePayment(outstandingProjects, totalOutstanding, details, data.orderID);
-                              });
-                            }}
-                          />
+                      {outstandingProjects.every(p => hasPendingInvoiceTransfer(p._id)) ? (
+                        <div className="w-full bg-amber-50 border border-amber-200 text-amber-800 font-semibold py-3 px-4 rounded-xl text-center text-xs flex items-center justify-center gap-2">
+                          <FiClock size={14} /> Bank transfer proof submitted — awaiting admin verification
                         </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedProjectsToPay(outstandingProjects)}
+                          className="w-full bg-[#0f766e] hover:bg-[#115e59] text-white font-bold py-3 px-4 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 text-sm cursor-pointer"
+                        >
+                          <BsBank size={16} /> Pay via Bank Transfer (${totalOutstanding.toFixed(2)})
+                        </button>
                       )}
                     </div>
-                    <p className="text-[10px] text-gray-400 mt-3 text-center">Secure payment processed via PayPal</p>
+                    <p className="text-[10px] text-gray-400 mt-3 text-center">Direct corporate bank transfer with receipt verification</p>
                   </>
                 ) : (
                   <>
@@ -540,96 +632,103 @@ export default function Billing() {
           </div>
         </div>
 
-        {/* Direct Project Invoice Payment Modal */}
-        {selectedProjectToPay && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 overflow-y-auto">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-fadeIn my-auto">
-              <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50 shrink-0">
-                <div>
-                  <h3 className="text-lg font-bold text-gray-900">Pay Project Invoice</h3>
-                  <p className="text-xs text-gray-500 font-mono mt-0.5">
-                    CSC-{selectedProjectToPay._id.substring(selectedProjectToPay._id.length - 8).toUpperCase()} • INV-{selectedProjectToPay._id.substring(selectedProjectToPay._id.length - 6).toUpperCase()}
-                  </p>
-                </div>
-                <button 
-                  onClick={() => setSelectedProjectToPay(null)}
-                  className="text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-200 transition-colors"
-                >
-                  <FiX size={20} />
-                </button>
-              </div>
+        {/* Direct Project Invoice Bank Transfer Modal */}
+        {selectedProjectsToPay && selectedProjectsToPay.length > 0 && (() => {
+          const modalTotalDue = selectedProjectsToPay.reduce((sum, p) => {
+            const orig = (p.billableHours || 0) * 50;
+            const disc = p.couponApplied?.discountAmount || 0;
+            return sum + Math.max(0, orig - disc);
+          }, 0);
+          const isSingle = selectedProjectsToPay.length === 1;
+          const singleProj = isSingle ? selectedProjectsToPay[0] : null;
 
-              <div className="p-6 space-y-4 overflow-y-auto flex-1">
-                <div>
-                  <span className="text-xs font-bold text-gray-400 uppercase tracking-wider block mb-1">Project</span>
-                  <p className="text-sm font-bold text-gray-900">{selectedProjectToPay.title}</p>
-                </div>
-
-                <div className="bg-gray-50 rounded-xl p-4 border border-gray-100 space-y-2 text-xs">
-                  <div className="flex justify-between items-center text-gray-600">
-                    <span>Billable Hours ({selectedProjectToPay.billableHours || 0} hrs @ $50/hr)</span>
-                    <span className="font-semibold">${((selectedProjectToPay.billableHours || 0) * 50).toFixed(2)}</span>
-                  </div>
-                  {selectedProjectToPay.couponApplied?.code && (
-                    <div className="flex justify-between items-center text-emerald-700 font-bold">
-                      <span>Coupon ({selectedProjectToPay.couponApplied.code})</span>
-                      <span>-${(selectedProjectToPay.couponApplied.discountAmount || 0).toFixed(2)}</span>
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 overflow-y-auto">
+              <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-fadeIn my-auto">
+                <div className="p-5 sm:p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50 shrink-0">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 bg-emerald-50 text-emerald-600 rounded-lg flex items-center justify-center shrink-0">
+                      <BsBank size={18} />
                     </div>
-                  )}
-                  <div className="border-t border-gray-200 pt-2 flex justify-between items-center text-sm font-bold text-gray-900">
-                    <span>Total Amount Due</span>
-                    <span className="text-xl font-bold text-emerald-600">
-                      ${Math.max(0, ((selectedProjectToPay.billableHours || 0) * 50) - (selectedProjectToPay.couponApplied?.discountAmount || 0)).toFixed(2)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="pt-2">
-                  {isPaying ? (
-                    <div className="w-full bg-[#3b82f6] text-white font-medium py-3 rounded-xl text-center shadow-sm text-sm">
-                      Processing payment...
-                    </div>
-                  ) : (
                     <div>
-                      <PayPalButtons 
-                        style={{ layout: "vertical", height: 45, label: "pay" }}
-                        createOrder={(data, actions) => {
-                          const orig = (selectedProjectToPay.billableHours || 0) * 50;
-                          const disc = selectedProjectToPay.couponApplied?.discountAmount || 0;
-                          const cost = Math.max(0, orig - disc);
-                          return actions.order.create({
-                            purchase_units: [{
-                              description: `Invoice for ${selectedProjectToPay.title}`,
-                              amount: { value: cost.toFixed(2) }
-                            }]
-                          });
-                        }}
-                        onApprove={(data, actions) => {
-                          const orig = (selectedProjectToPay.billableHours || 0) * 50;
-                          const disc = selectedProjectToPay.couponApplied?.discountAmount || 0;
-                          const cost = Math.max(0, orig - disc);
-                          return actions.order.capture().then((details) => {
-                            handlePayPalInvoicePayment([selectedProjectToPay], cost, details, data.orderID);
-                          });
-                        }}
-                      />
+                      <h3 className="text-lg font-bold text-gray-900">
+                        {isSingle ? 'Pay Project Invoice' : `Pay ${selectedProjectsToPay.length} Overdue Invoices`}
+                      </h3>
+                      <p className="text-xs text-gray-500 font-mono mt-0.5">
+                        {isSingle
+                          ? `CSC-${singleProj._id.substring(singleProj._id.length - 8).toUpperCase()} • INV-${singleProj._id.substring(singleProj._id.length - 6).toUpperCase()}`
+                          : 'Bank to Bank Transfer'}
+                      </p>
                     </div>
-                  )}
+                  </div>
+                  <button
+                    onClick={() => setSelectedProjectsToPay(null)}
+                    className="text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-200 transition-colors"
+                  >
+                    <FiX size={20} />
+                  </button>
                 </div>
-              </div>
 
-              <div className="p-4 bg-gray-50 border-t border-gray-100 text-center shrink-0">
-                <button
-                  onClick={() => setSelectedProjectToPay(null)}
-                  className="text-xs font-semibold text-gray-500 hover:text-gray-700"
-                >
-                  Cancel and Pay Later
-                </button>
+                <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1">
+                  <div>
+                    <span className="text-xs font-bold text-gray-400 uppercase tracking-wider block mb-1">
+                      {isSingle ? 'Project' : 'Projects Included'}
+                    </span>
+                    {isSingle ? (
+                      <p className="text-sm font-bold text-gray-900">{singleProj.title}</p>
+                    ) : (
+                      <ul className="text-xs font-semibold text-gray-800 space-y-1">
+                        {selectedProjectsToPay.map(p => (
+                          <li key={p._id}>• {p.title}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div className="bg-gray-50 rounded-xl p-4 border border-gray-100 space-y-2 text-xs">
+                    {isSingle && (
+                      <>
+                        <div className="flex justify-between items-center text-gray-600">
+                          <span>Billable Hours ({singleProj.billableHours || 0} hrs @ $50/hr)</span>
+                          <span className="font-semibold">${((singleProj.billableHours || 0) * 50).toFixed(2)}</span>
+                        </div>
+                        {singleProj.couponApplied?.code && (
+                          <div className="flex justify-between items-center text-emerald-700 font-bold">
+                            <span>Coupon ({singleProj.couponApplied.code})</span>
+                            <span>-${(singleProj.couponApplied.discountAmount || 0).toFixed(2)}</span>
+                          </div>
+                        )}
+                      </>
+                    )}
+                    <div className={`${isSingle ? 'border-t border-gray-200 pt-2' : ''} flex justify-between items-center text-sm font-bold text-gray-900`}>
+                      <span>Total Amount Due</span>
+                      <span className="text-xl font-bold text-emerald-600">
+                        ${modalTotalDue.toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <BankTransferPanel
+                    amount={modalTotalDue}
+                    isProcessing={isPaying}
+                    onSubmit={(payload) => handleBankTransferInvoicePayment(selectedProjectsToPay, payload)}
+                  />
+                </div>
+
+                <div className="p-4 bg-gray-50 border-t border-gray-100 text-center shrink-0">
+                  <button
+                    onClick={() => setSelectedProjectsToPay(null)}
+                    disabled={isPaying}
+                    className="text-xs font-semibold text-gray-500 hover:text-gray-700"
+                  >
+                    Cancel and Pay Later
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
-        </PayPalScriptProvider>
+          );
+        })()}
+        </>
       )}
 
       {activeTab === 'CAD Usage History' && (
@@ -673,7 +772,7 @@ export default function Billing() {
           {/* Empty State or Table */}
           {loading ? (
              <div className="py-20 text-center text-gray-400">Loading history...</div>
-          ) : projects.length === 0 ? (
+          ) : acceptedProjects.length === 0 ? (
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 py-32 flex flex-col items-center justify-center text-center">
               <BiHistory className="text-5xl text-[#3b82f6] mb-5" />
               <h2 className="text-xl font-bold text-gray-900 mb-2">No usage history yet</h2>
@@ -693,7 +792,7 @@ export default function Billing() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
-                  {projects.map((project) => (
+                  {acceptedProjects.map((project) => (
                     <tr key={project._id} className="hover:bg-gray-50/50 transition-colors">
                       <td className="py-4 px-6">
                         <Link to={`/dashboard/projects/${project._id}`} className="text-sm font-bold text-gray-900 hover:text-blue-600">
@@ -705,7 +804,7 @@ export default function Billing() {
                         {new Date(project.createdAt).toLocaleDateString('en-GB')}
                       </td>
                       <td className="py-4 px-6 text-center text-sm font-bold text-gray-700">
-                        {(project.billableHours || project.estimatedHours || 0) + (project.freeHoursApplied || 0)} hrs
+                        {getProjectTotalHours(project)} hrs
                       </td>
                       <td className="py-4 px-6 text-center">
                         <span className="bg-gray-100 text-gray-600 px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider">

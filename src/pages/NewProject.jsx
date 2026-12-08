@@ -760,7 +760,7 @@ export default function NewProject() {
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 mb-2">NDA required</label>
                     <CustomDropdown 
-                      options={['Yes — please send NDA', 'No']}
+                      options={['Yes - please send NDA', 'No']}
                       placeholder="Select if NDA required"
                       value={formData.nda}
                       onChange={(val) => setFormData({...formData, nda: val})}
@@ -770,7 +770,7 @@ export default function NewProject() {
                     <div>
                       <label className="block text-sm font-semibold text-gray-700 mb-2">Use free 3 hours</label>
                       <CustomDropdown 
-                        options={['Yes — apply free hours', 'No — save for later']}
+                        options={['Yes - apply free hours', 'No - save for later']}
                         placeholder="Select to use free 3 hours"
                         value={formData.useFreeHours}
                         onChange={(val) => setFormData({...formData, useFreeHours: val})}

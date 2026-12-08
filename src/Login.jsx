@@ -179,7 +179,7 @@ export default function Login() {
               ConvertScanToCAD
             </h1>
             <p className="text-lg text-gray-200 mb-8 font-medium max-w-md">
-              Pick up right where you left off — your projects, quotations and CAD hours are waiting.
+              Pick up right where you left off - your projects, quotations and CAD hours are waiting.
             </p>
             
             {/* Promo Badge */}

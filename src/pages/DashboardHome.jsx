@@ -76,7 +76,7 @@ export default function DashboardHome() {
       case 'Ongoing':
         return { label: 'CAD modeling in progress', percent: 65, barWidth: '65%', barColor: 'bg-green-500' };
       case 'Approved':
-        return { label: 'Quote approved — queued for CAD', percent: 50, barWidth: '50%', barColor: 'bg-green-500' };
+        return { label: 'Quote approved - queued for CAD', percent: 50, barWidth: '50%', barColor: 'bg-green-500' };
       case 'Quote Ready':
       case 'Quoted':
         return { label: 'Quote pending approval', percent: 45, barWidth: '45%', barColor: 'bg-green-500' };
@@ -101,24 +101,22 @@ export default function DashboardHome() {
         Welcome {user?.firstName || 'User'}
       </h1>
 
-      {/* Banner */}
-      <div className="bg-[#1f2937] rounded-xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between mb-8 shadow-sm">
-        <div className="flex items-center space-x-3.5 mb-4 sm:mb-0">
-          {(user?.freeHoursRemaining === undefined || user?.freeHoursRemaining > 0) ? (
+      {/* Banner (only shown during initial stage before first order while free hours are active) */}
+      {!loading && user && stats.totalOrders === 0 && (user.freeHoursRemaining || 0) > 0 && (
+        <div className="bg-[#1f2937] rounded-xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between mb-8 shadow-sm">
+          <div className="flex items-center space-x-3.5 mb-4 sm:mb-0">
             <div className="flex items-center gap-3">
               <FaGift className="text-white text-2xl sm:text-3xl shrink-0" />
               <span className="text-white font-bold text-lg sm:text-xl tracking-tight">
-                Free {user?.freeHoursRemaining ?? 3}-hour offer active
+                Free {user.freeHoursRemaining}-hour offer active
               </span>
             </div>
-          ) : (
-            <span className="text-white font-semibold text-base">CAD Engineering Services</span>
-          )}
+          </div>
+          <button onClick={openBuyHoursModal} className="bg-[#facc15] hover:bg-yellow-500 text-gray-900 font-bold px-6 py-2.5 rounded text-sm transition-colors uppercase tracking-wide shrink-0">
+            Buy More CAD Hours
+          </button>
         </div>
-        <button onClick={openBuyHoursModal} className="bg-[#facc15] hover:bg-yellow-500 text-gray-900 font-bold px-6 py-2.5 rounded text-sm transition-colors uppercase tracking-wide shrink-0">
-          Buy More CAD Hours
-        </button>
-      </div>
+      )}
 
       {/* Overview */}
       <div className="mb-10">
@@ -258,8 +256,11 @@ export default function DashboardHome() {
                     <div className="w-2 h-2 bg-green-500 rounded-full"></div>
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-gray-900 mb-1">Quote ready — {p.title}</h4>
-                    <p className="text-xs text-gray-500 mb-3">Estimated 12 hrs • $840 • Free 2h applied</p>
+                    <h4 className="text-sm font-bold text-gray-900 mb-1">Quote ready - {p.title}</h4>
+                    <p className="text-xs text-gray-500 mb-3">
+                      Estimated {p.estimatedHours || 0} hrs • ${((p.billableHours || 0) * 50).toFixed(0)}
+                      {(p.freeHoursApplied || 0) > 0 ? ` • ${p.freeHoursApplied}h credit applied` : ''}
+                    </p>
                     <button onClick={() => navigate('/dashboard/quotations')} className="text-xs font-bold text-gray-700 border border-gray-200 hover:bg-gray-50 rounded-md px-3 py-1.5 flex items-center transition-colors">
                       Review & Approve <FiArrowRight className="ml-1.5" />
                     </button>

@@ -1,41 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { FiX, FiUploadCloud, FiArrowRight, FiInfo, FiTag, FiCheck, FiCopy, FiDownload } from 'react-icons/fi';
 import { BsFileEarmarkArrowUp, BsBank } from 'react-icons/bs';
-import { MdOutlinePayments } from 'react-icons/md';
 import { FaBolt, FaCheckCircle } from 'react-icons/fa';
-import { PayPalScriptProvider, PayPalButtons } from "@paypal/react-paypal-js";
-import { PAYPAL_CLIENT_ID } from '../config/paymentConfig';
-
-const BANK_ACCOUNTS = {
-  USD: {
-    currency: 'USD',
-    currencySymbol: '$',
-    label: 'USD ($) • US & International',
-    accountHolder: 'PRECISE 3D METROLOGY & DESIGN SOLUTIONS UK LTD.',
-    bankName: 'JP MORGAN CHASE BANK, N.A.',
-    accountNumber: '20000013022075',
-    wireRouting: '021000021',
-    achRouting: '028000024',
-    swiftBic: 'CHASUS33',
-    bankAddress: '383 MADISON AVENUE, NEW YORK, NY 10179',
-    pdfUrl: '/pdf/Bank-Details-02.pdf',
-    pdfName: 'Bank-Details-02.pdf'
-  },
-  GBP: {
-    currency: 'GBP',
-    currencySymbol: '£',
-    label: 'GBP (£) • UK & Europe',
-    accountHolder: 'PRECISE 3D METROLOGY & DESIGN SOLUTIONS UK LTD.',
-    bankName: 'World First UK Ltd',
-    accountNumber: '25333907',
-    sortCode: '23-68-24',
-    iban: 'GB55WFST23682425333907',
-    swiftBic: 'WFSTGB2L',
-    bankAddress: 'Millbank Tower, 21-24 Millbank, London SW1P 4QP',
-    pdfUrl: '/pdf/Bank-Details-01.pdf',
-    pdfName: 'Bank-Details-01.pdf'
-  }
-};
+import { BANK_ACCOUNTS, downloadBankDetailsPdf } from '../config/bankAccounts';
 
 export default function ApprovalModal({ isOpen, onClose, project, onApprovePO, onApprovePayment }) {
   if (!isOpen || !project) return null;
@@ -50,6 +17,7 @@ export default function ApprovalModal({ isOpen, onClose, project, onApprovePO, o
   const [couponError, setCouponError] = useState('');
   const [availableCoupons, setAvailableCoupons] = useState([]);
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [showBankConfirm, setShowBankConfirm] = useState(false);
 
   // Fetch available coupons assigned to this user
   useEffect(() => {
@@ -156,36 +124,10 @@ export default function ApprovalModal({ isOpen, onClose, project, onApprovePO, o
     onApprovePayment();
   };
 
-  const handlePayPalApproved = async (data, details) => {
-    try {
-      setIsProcessingPayment(true);
-      const token = localStorage.getItem('token');
-      await fetch(`${import.meta.env.VITE_API_URL}/payments/paypal/record`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          orderId: data.orderID,
-          purpose: 'quote_approval',
-          projectId: project._id,
-          amount: totalCost,
-          currency: 'USD',
-          details
-        })
-      });
-    } catch (err) {
-      console.error('Error recording PayPal payment:', err);
-    } finally {
-      await handleApproveWithPayment();
-      setIsProcessingPayment(false);
-    }
-  };
-
   const handleBankReceiptChange = (e) => {
     if (e.target.files && e.target.files[0]) {
       setBankReceiptFile(e.target.files[0]);
+      setShowBankConfirm(false);
     }
   };
 
@@ -198,27 +140,20 @@ export default function ApprovalModal({ isOpen, onClose, project, onApprovePO, o
   };
 
   const handleDownloadPdf = (url, name) => {
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', name);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadBankDetailsPdf(url, name);
   };
 
   const handleApproveWithBankTransfer = async () => {
+    if (!bankReceiptFile) return;
     try {
       setIsProcessingPayment(true);
       await redeemCouponIfAny();
-      if (bankReceiptFile) {
-        onApprovePO(bankReceiptFile);
-      } else {
-        onApprovePayment();
-      }
+      onApprovePO(bankReceiptFile);
     } catch (err) {
       console.error('Error proceeding with bank transfer:', err);
     } finally {
       setIsProcessingPayment(false);
+      setShowBankConfirm(false);
     }
   };
 
@@ -226,7 +161,7 @@ export default function ApprovalModal({ isOpen, onClose, project, onApprovePO, o
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-7xl max-h-[92vh] overflow-y-auto my-auto">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[92vh] overflow-y-auto my-auto">
         
         {/* Header */}
         <div className="px-8 py-6 border-b border-gray-100 flex justify-between items-start">
@@ -344,10 +279,25 @@ export default function ApprovalModal({ isOpen, onClose, project, onApprovePO, o
               {couponError && (
                 <p className="text-xs text-red-600 mt-2 font-medium">{couponError}</p>
               )}
+
+              {appliedCoupon && totalCost === 0 && (
+                <div className="mt-4 pt-4 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p className="text-xs text-emerald-700 font-semibold">
+                    Your applied coupon covers 100% of this project&apos;s cost ($0.00 due).
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleApproveWithPayment}
+                    className="bg-[#10b981] hover:bg-emerald-600 text-white font-bold py-2.5 px-5 rounded-lg transition-colors flex items-center justify-center gap-2 shadow-sm text-xs shrink-0"
+                  >
+                    Confirm & Start (100% Free) <FiArrowRight />
+                  </button>
+                </div>
+              )}
             </div>
             
-            {/* 3 Options Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+            {/* 2 Options Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
               
               {/* Option 1: Enterprise PO */}
               <div className="bg-white rounded-xl border border-gray-200 p-6 sm:p-7 relative shadow-sm flex flex-col justify-between">
@@ -396,102 +346,7 @@ export default function ApprovalModal({ isOpen, onClose, project, onApprovePO, o
                 </div>
               </div>
 
-              {/* Option 2: Pay Online (Card / UPI / PayPal) */}
-              <div className="bg-white rounded-xl border border-gray-200 p-6 sm:p-7 relative shadow-sm flex flex-col justify-between">
-                <div>
-                  <div className="flex justify-between items-start mb-5">
-                    <div className="w-11 h-11 bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center">
-                      <MdOutlinePayments size={22} />
-                    </div>
-                    <div className="bg-[#1d4ed8] text-white text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded">
-                      INSTANT START
-                    </div>
-                  </div>
-                  
-                  <h3 className="text-base font-bold text-gray-900 mb-2">Pay Online</h3>
-                  <p className="text-xs text-gray-600 mb-5 leading-relaxed">
-                    Authorize payment directly via Credit/Debit Card, UPI, NetBanking, or PayPal for rapid turnaround.
-                  </p>
-
-                  {/* Price Breakdown */}
-                  <div className="bg-gray-50 rounded-lg p-4 mb-6 border border-gray-100 space-y-2">
-                    <div className="flex justify-between items-center text-xs text-gray-500 font-semibold">
-                      <span>Base Cost ({project.billableHours || 0} hrs @ $50/hr)</span>
-                      <span>${baseCost.toFixed(2)}</span>
-                    </div>
-                    {appliedCoupon && (
-                      <>
-                        <div className="flex justify-between items-center text-xs text-emerald-600 font-bold">
-                          <span>Coupon ({appliedCoupon.coupon.code}: {appliedCoupon.hoursApplied} hrs)</span>
-                          <span>-${discountAmount.toFixed(2)}</span>
-                        </div>
-                        {appliedCoupon.hoursRetained > 0 && (
-                          <div className="flex justify-between items-center text-[10px] text-blue-600 font-bold bg-blue-50/80 p-1 rounded">
-                            <span>Hours Retained:</span>
-                            <span>+{appliedCoupon.hoursRetained} hrs</span>
-                          </div>
-                        )}
-                      </>
-                    )}
-                    <div className="border-t border-gray-200 pt-2 flex justify-between items-center">
-                      <span className="text-xs font-bold text-gray-900 uppercase">PROJECT TOTAL</span>
-                      <span className="text-lg font-bold text-gray-900">${totalCost.toFixed(2)}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div>
-                  {totalCost === 0 ? (
-                    <button 
-                      onClick={handleApproveWithPayment}
-                      className="w-full bg-[#10b981] hover:bg-emerald-600 text-white font-bold py-3.5 rounded-lg transition-colors flex items-center justify-center gap-2 shadow-sm mb-3 text-sm"
-                    >
-                      Confirm & Start (100% Free) <FiArrowRight />
-                    </button>
-                  ) : isProcessingPayment ? (
-                    <div className="w-full bg-[#3b82f6] text-white font-medium py-3 rounded-xl text-center shadow-sm text-sm mb-3">
-                      Processing payment...
-                    </div>
-                  ) : (
-                    <div className="mb-3">
-                      <div className="relative z-10 w-full min-h-[42px]">
-                        <PayPalScriptProvider options={{ "client-id": PAYPAL_CLIENT_ID, currency: "USD" }}>
-                          <PayPalButtons
-                            style={{ layout: "vertical", shape: "rect", height: 42, label: "pay" }}
-                            createOrder={(data, actions) => {
-                              return actions.order.create({
-                                purchase_units: [
-                                  {
-                                    description: `Project ${shortId}`,
-                                    amount: {
-                                      value: totalCost.toFixed(2),
-                                    },
-                                  },
-                                ],
-                              });
-                            }}
-                            onApprove={(data, actions) => {
-                              return actions.order.capture().then((details) => {
-                                handlePayPalApproved(data, details);
-                              });
-                            }}
-                            onError={(err) => {
-                              console.error("PayPal Checkout Error:", err);
-                              alert("There was an error processing your payment. Please try again.");
-                            }}
-                          />
-                        </PayPalScriptProvider>
-                      </div>
-                    </div>
-                  )}
-                  
-                  <p className="text-[11px] text-gray-500 flex items-center gap-1.5">
-                    <FaBolt className="text-yellow-500 shrink-0" /> Project enters high-priority queue instantly.
-                  </p>
-                </div>
-              </div>
-
-              {/* Option 3: Bank to Bank Payment */}
+              {/* Option 2: Bank to Bank Payment */}
               <div className="bg-white rounded-xl border border-gray-200 p-6 sm:p-7 relative shadow-sm flex flex-col justify-between">
                 <div>
                   <div className="flex justify-between items-start mb-5">
@@ -665,35 +520,68 @@ export default function ApprovalModal({ isOpen, onClose, project, onApprovePO, o
                     <span className="text-lg font-bold text-emerald-800">${totalCost.toFixed(2)}</span>
                   </div>
 
-                  {/* Optional Transfer Receipt */}
-                  <div className="border border-dashed border-gray-300 rounded-lg p-2.5 mb-4 flex flex-col items-center justify-center text-center bg-gray-50 hover:bg-gray-100 transition-colors relative cursor-pointer">
+                  {/* Required Transfer Receipt */}
+                  <div className="border-2 border-dashed border-gray-300 rounded-lg p-3 mb-4 flex flex-col items-center justify-center text-center bg-gray-50 hover:bg-gray-100 transition-colors relative cursor-pointer">
                     <input 
                       type="file" 
                       className="absolute inset-0 opacity-0 cursor-pointer" 
                       onChange={handleBankReceiptChange} 
                       accept=".pdf,.jpg,.jpeg,.png" 
                     />
-                    <FiUploadCloud size={18} className="text-gray-400 mb-1" />
+                    <FiUploadCloud size={20} className="text-gray-400 mb-1" />
                     {bankReceiptFile ? (
-                      <p className="text-xs font-bold text-emerald-700 truncate max-w-[200px]">{bankReceiptFile.name}</p>
+                      <p className="text-xs font-bold text-emerald-700 truncate max-w-[240px]">{bankReceiptFile.name}</p>
                     ) : (
                       <>
-                        <p className="text-[11px] font-bold text-gray-700">Attach Transfer Proof / Receipt (Optional)</p>
-                        <p className="text-[10px] text-gray-400">PDF, JPG, PNG (Max 10MB)</p>
+                        <p className="text-[11px] font-bold text-gray-700">
+                          Attach Transfer Proof / Receipt <span className="text-red-500">*</span>
+                        </p>
+                        <p className="text-[10px] text-gray-400">Required • PDF, JPG, PNG (Max 10MB)</p>
                       </>
                     )}
                   </div>
                 </div>
 
                 <div>
-                  <button
-                    type="button"
-                    onClick={handleApproveWithBankTransfer}
-                    disabled={isProcessingPayment}
-                    className="w-full bg-[#0f766e] hover:bg-[#115e59] text-white font-bold py-3.5 rounded-lg transition-colors flex items-center justify-center gap-2 shadow-sm mb-3 text-sm"
-                  >
-                    Proceed with Bank Transfer <FiArrowRight />
-                  </button>
+                  {!showBankConfirm ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowBankConfirm(true)}
+                      disabled={!bankReceiptFile || isProcessingPayment}
+                      className={`w-full font-bold py-3.5 rounded-lg transition-colors flex items-center justify-center gap-2 mb-3 text-sm ${
+                        bankReceiptFile && !isProcessingPayment
+                          ? 'bg-[#0f766e] hover:bg-[#115e59] text-white shadow-sm'
+                          : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                      }`}
+                    >
+                      Proceed with Bank Transfer <FiArrowRight />
+                    </button>
+                  ) : (
+                    <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3.5 mb-3 flex flex-col gap-2.5">
+                      <p className="text-xs font-bold text-emerald-900">Confirm Bank Transfer Submission?</p>
+                      <p className="text-[11px] text-emerald-800 leading-snug">
+                        Confirm that you have transferred <strong>${totalCost.toFixed(2)}</strong> and attached proof (<span className="font-semibold">{bankReceiptFile?.name}</span>).
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={handleApproveWithBankTransfer}
+                          disabled={isProcessingPayment}
+                          className="flex-1 bg-[#0f766e] hover:bg-[#115e59] disabled:opacity-50 text-white text-xs font-bold py-2.5 rounded-md shadow-xs flex items-center justify-center gap-1 transition-colors"
+                        >
+                          <FiCheck size={14} /> {isProcessingPayment ? 'Submitting...' : 'Confirm & Submit'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowBankConfirm(false)}
+                          disabled={isProcessingPayment}
+                          className="flex-1 bg-white hover:bg-gray-100 text-gray-700 border border-gray-300 text-xs font-semibold py-2.5 rounded-md shadow-xs flex items-center justify-center transition-colors"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <p className="text-[11px] text-gray-500 flex items-center gap-1.5">
                     <FaBolt className="text-yellow-500 shrink-0" /> Project scheduling initiates upon transfer submission.
                   </p>

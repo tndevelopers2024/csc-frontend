@@ -19,6 +19,7 @@ import AdminConfigurations from './pages/AdminConfigurations';
 import AdminCustomers from './pages/AdminCustomers';
 import AdminCustomerDetails from './pages/AdminCustomerDetails';
 import AdminTickets from './pages/AdminTickets';
+import AdminHourPurchases from './pages/AdminHourPurchases';
 
 import { SocketProvider } from './context/SocketContext';
 import ScrollToTop from './components/ScrollToTop';
@@ -41,6 +42,7 @@ function App() {
           <Route path="quotes/:id" element={<AdminQuoteDetails />} />
           <Route path="customers" element={<AdminCustomers />} />
           <Route path="customers/:id" element={<AdminCustomerDetails />} />
+          <Route path="hour-purchases" element={<AdminHourPurchases />} />
           <Route path="tickets" element={<AdminTickets />} />
           <Route path="configurations" element={<AdminConfigurations />} />
         </Route>
