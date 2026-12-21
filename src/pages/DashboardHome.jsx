@@ -3,6 +3,7 @@ import { useOutletContext, useNavigate, Link } from 'react-router-dom';
 import { FiFolder, FiArrowRight } from 'react-icons/fi';
 import { FaGift } from 'react-icons/fa';
 import { useSocket } from '../context/SocketContext';
+import { formatDateDDMMYYYY } from '../utils/dateFormat';
 
 export default function DashboardHome() {
   const { user, openBuyHoursModal } = useOutletContext();
@@ -210,7 +211,7 @@ export default function DashboardHome() {
                     {renderStatusTag(project.status)}
                   </div>
                   <p className="text-sm text-gray-500 mb-4">
-                    {project.appType || 'Scan'} output • Submitted {new Date(project.createdAt).toLocaleDateString('en-GB')}
+                    {project.appType || 'Scan'} output • Submitted {formatDateDDMMYYYY(project.createdAt)}
                   </p>
                   
                   {(() => {

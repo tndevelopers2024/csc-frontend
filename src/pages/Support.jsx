@@ -238,7 +238,7 @@ export default function Support() {
   const formatCreatedDate = (dateStr) => {
     if (!dateStr) return 'N/A';
     try {
-      return format(new Date(dateStr), 'MMM dd, yyyy');
+      return format(new Date(dateStr), 'dd/MM/yyyy');
     } catch {
       return 'N/A';
     }

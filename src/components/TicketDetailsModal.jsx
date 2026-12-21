@@ -98,7 +98,7 @@ export default function TicketDetailsModal({ ticket, isOpen, onClose, onTicketUp
           <div className="flex flex-wrap items-center gap-4 mt-3 text-xs text-gray-500">
             <span className="flex items-center gap-1">
               <FiClock className="text-gray-400" />
-              Created: {ticket.createdAt ? format(new Date(ticket.createdAt), 'MMM dd, yyyy HH:mm') : 'N/A'}
+              Created: {ticket.createdAt ? format(new Date(ticket.createdAt), 'dd/MM/yyyy HH:mm') : 'N/A'}
             </span>
             <span className="flex items-center gap-1">
               Priority: <strong className="text-gray-700 font-semibold">{ticket.priority || 'Medium'}</strong>

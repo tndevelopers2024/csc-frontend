@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import { FiPlus, FiFolder, FiActivity, FiCheck, FiClock, FiChevronRight, FiMoreVertical, FiDownload, FiStar, FiUpload, FiFileText, FiUsers, FiSearch, FiGrid, FiMenu, FiBox, FiX } from 'react-icons/fi';
+import { formatDateDDMMYYYY } from '../utils/dateFormat';
 
 export default function Projects() {
   const navigate = useNavigate();
@@ -430,13 +431,13 @@ export default function Projects() {
                           <div className="flex gap-8">
                             <div>
                               <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider mb-1 flex items-center gap-1"><FiClock /> REQUESTED</p>
-                              <p className="text-xs font-bold text-gray-900">{new Date(project.createdAt).toLocaleDateString('en-GB')}</p>
+                              <p className="text-xs font-bold text-gray-900">{formatDateDDMMYYYY(project.createdAt)}</p>
                             </div>
                             <div>
                               <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider mb-1 flex items-center gap-1">
                                 {isDelivered ? <FiCheck /> : <FiClock />} {isDelivered ? 'DELIVERED' : 'ETA'}
                               </p>
-                              <p className="text-xs font-bold text-gray-900">June 8, 2026</p>
+                              <p className="text-xs font-bold text-gray-900">{formatDateDDMMYYYY(project.paymentDeadline || project.createdAt)}</p>
                               <p className="text-[9px] text-gray-400 mt-0.5">2:30 PM GMT+1</p>
                             </div>
                           </div>
@@ -602,7 +603,7 @@ export default function Projects() {
                           <div className="flex gap-10">
                             <div>
                               <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1 flex items-center gap-1"><FiClock /> REQUESTED</p>
-                              <p className="text-sm font-bold text-gray-900">{new Date(project.createdAt).toLocaleDateString('en-GB')}</p>
+                              <p className="text-sm font-bold text-gray-900">{formatDateDDMMYYYY(project.createdAt)}</p>
                             </div>
                             <div>
                               <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1 flex items-center gap-1"><FiUsers /> ENGINEER</p>
@@ -612,7 +613,7 @@ export default function Projects() {
                               <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1 flex items-center gap-1">
                                 {isDelivered ? <FiCheck /> : <FiClock />} {isDelivered ? 'DELIVERED' : 'ETA'}
                               </p>
-                              <p className="text-sm font-bold text-gray-900">June 8, 2026</p>
+                              <p className="text-sm font-bold text-gray-900">{formatDateDDMMYYYY(project.paymentDeadline || project.createdAt)}</p>
                               <p className="text-[10px] text-gray-400 mt-0.5">2:30 PM GMT+1</p>
                             </div>
                           </div>

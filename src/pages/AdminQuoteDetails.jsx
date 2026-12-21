@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { BiDownload, BiUpload, BiLinkAlt } from 'react-icons/bi';
-import { FiFileText, FiCreditCard, FiX, FiUser, FiLink, FiCheckCircle, FiAlertCircle, FiAlertTriangle, FiClock, FiExternalLink, FiTag, FiMail } from 'react-icons/fi';
+import { FiFileText, FiCreditCard, FiX, FiUser, FiLink, FiCheckCircle, FiAlertCircle, FiAlertTriangle, FiClock, FiExternalLink, FiTag, FiMail, FiCalendar, FiEdit2, FiCheck } from 'react-icons/fi';
 import StlViewer from '../components/StlViewer';
 import { useSocket } from '../context/SocketContext';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import AdminCouponModal from '../components/AdminCouponModal';
+import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '../utils/dateFormat';
 
 export default function AdminQuoteDetails() {
   const { id } = useParams();
@@ -27,9 +28,43 @@ export default function AdminQuoteDetails() {
   const [selectedCompletedFiles, setSelectedCompletedFiles] = useState({});
   const [selectedInvoice, setSelectedInvoice] = useState(null);
 
-  // Deadline state for PO verification
+  // Deadline state for PO verification & editing
   const [paymentDeadline, setPaymentDeadline] = useState(null);
+  const [isEditingPaymentDate, setIsEditingPaymentDate] = useState(false);
+  const [editPaymentDateValue, setEditPaymentDateValue] = useState(null);
   const [showRejectConfirm, setShowRejectConfirm] = useState(false);
+
+  const handleSaveInlinePaymentDate = async () => {
+    try {
+      setSubmitting(true);
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/admin/projects/${id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+          'x-auth-token': token
+        },
+        body: JSON.stringify({
+          paymentDeadline: editPaymentDateValue ? editPaymentDateValue.toISOString() : null
+        })
+      });
+
+      if (res.ok) {
+        const updated = await res.json();
+        setProject(updated);
+        setIsEditingPaymentDate(false);
+        showToast('Payment Date updated successfully!');
+      } else {
+        showToast('Failed to update Payment Date', 'error');
+      }
+    } catch (err) {
+      console.error('Error updating payment date:', err);
+      showToast('Error updating Payment Date', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   // Coupon state
   const [couponModalOpen, setCouponModalOpen] = useState(false);
@@ -352,7 +387,7 @@ export default function AdminQuoteDetails() {
 
   if (!project) return null;
 
-  const createdDate = new Date(project.createdAt).toLocaleDateString('en-GB');
+  const createdDate = formatDateDDMMYYYY(project.createdAt);
   const customerName = project.userId ? `${project.userId.firstName} ${project.userId.lastName}` : 'Unknown';
 
   const renderFooter = () => {
@@ -443,7 +478,7 @@ export default function AdminQuoteDetails() {
           
           <div className="flex flex-col gap-2 min-w-[240px]">
             <div className="flex flex-col gap-1 mb-2 relative z-50">
-              <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wider">Customer Payment Deadline <span className="text-red-500">*</span></label>
+              <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wider">Customer Payment Date <span className="text-red-500">*</span></label>
               <div className="w-full">
                 <DatePicker 
                   selected={paymentDeadline}
@@ -686,7 +721,7 @@ export default function AdminQuoteDetails() {
       </div>
 
       {/* Customer Revision Request Card */}
-      {(project.status === 'Revision Requested' || project.revisionRequest) && (
+      {(project.status === 'Revision Requested' || Boolean(project.revisionRequest?.reason || project.revisionRequest?.description) || (project.revisionHistory && project.revisionHistory.length > 0)) && (
         <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-6 mb-6 shadow-xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 mb-4 border-b border-amber-200/60 gap-2">
             <div className="flex items-center gap-3">
@@ -697,7 +732,7 @@ export default function AdminQuoteDetails() {
                 <h2 className="text-xs font-bold text-gray-900 uppercase tracking-widest flex items-center gap-2">
                   Customer Revision Request
                   <span className="bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded uppercase">
-                    Action Required
+                    {project.status === 'Revision Requested' ? 'Action Required' : 'Revision Logged'}
                   </span>
                 </h2>
                 <p className="text-xs text-gray-500 mt-0.5">The client requested adjustments before approving this quote.</p>
@@ -705,7 +740,7 @@ export default function AdminQuoteDetails() {
             </div>
             {project.revisionRequest?.requestedAt && (
               <span className="text-xs text-gray-500 font-medium">
-                Requested: {new Date(project.revisionRequest.requestedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}
+                Requested: {formatDateTimeDDMMYYYY(project.revisionRequest.requestedAt)}
               </span>
             )}
           </div>
@@ -741,22 +776,97 @@ export default function AdminQuoteDetails() {
             </div>
             <div>
               <p className="text-[11px] font-bold text-gray-400">Technical Details :</p>
-              <p className="text-sm font-medium text-gray-800">{project.appType} / {project.cadOutput}</p>
+              <p className="text-sm font-medium text-gray-800">
+                {project.appType || 'N/A'} / {project.cadOutput || 'STEP'}
+                {project.accuracy ? ` • ${project.accuracy}` : ''}
+                {project.partSize ? ` • ${project.partSize}` : ''}
+              </p>
             </div>
             <div>
-              <p className="text-[11px] font-bold text-gray-400">Live Transfer Format :</p>
-              <p className="text-sm font-medium text-gray-800">CAD Neutral Files: Yes<br/>2D Drafting: No</p>
+              <p className="text-[11px] font-bold text-gray-400">Selected Software &amp; Deliverables :</p>
+              <div className="text-sm font-medium text-gray-800 space-y-1 mt-0.5">
+                {project.software && (
+                  <p className="font-semibold text-blue-700">
+                    {project.software}{project.version ? ` (${project.version})` : ''}
+                  </p>
+                )}
+                <p>
+                  CAD Neutral Files: {project.cadNeutralFiles ? 'Yes' : 'No'}<br/>
+                  2D Drafting (.dwg): {project.drafting2D ? 'Yes' : 'No'}
+                </p>
+                {(project.designIntent || project.hybridModelling || project.scanToNurbs || project.asBuildModelling) && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {project.designIntent && <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">Design Intent</span>}
+                    {project.hybridModelling && <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">Hybrid Modelling</span>}
+                    {project.scanToNurbs && <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-50 text-cyan-700 border border-cyan-200">Scan to NURBS</span>}
+                    {project.asBuildModelling && <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">As-Build Modelling</span>}
+                  </div>
+                )}
+              </div>
             </div>
             <div>
               <p className="text-[11px] font-bold text-gray-400">Use Free Hours?</p>
               <p className="text-sm font-medium text-gray-800">{project.useFreeHours || 'No'}</p>
             </div>
-            {project.paymentDeadline && (
-              <div>
-                <p className="text-[11px] font-bold text-gray-400">Payment Deadline :</p>
-                <p className="text-sm font-bold text-green-600">{new Date(project.paymentDeadline).toLocaleDateString('en-GB')}</p>
-              </div>
-            )}
+            <div>
+              <p className="text-[11px] font-bold text-gray-400 mb-1">Payment Date :</p>
+              {isEditingPaymentDate ? (
+                <div className="flex flex-wrap items-center gap-2 mt-1">
+                  <DatePicker
+                    selected={editPaymentDateValue}
+                    onChange={(date) => setEditPaymentDateValue(date)}
+                    placeholderText="dd/mm/yyyy"
+                    dateFormat="dd/MM/yyyy"
+                    className="border border-blue-300 rounded-lg px-3 py-1.5 text-xs font-semibold focus:outline-none focus:border-blue-500 bg-white w-36"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveInlinePaymentDate}
+                    disabled={submitting}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 transition-colors disabled:opacity-50"
+                  >
+                    <FiCheck size={12} /> Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingPaymentDate(false)}
+                    disabled={submitting}
+                    className="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : project.paymentDeadline ? (
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold shadow-2xs">
+                    <FiCalendar size={12} />
+                    {formatDateDDMMYYYY(project.paymentDeadline)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditPaymentDateValue(new Date(project.paymentDeadline));
+                      setIsEditingPaymentDate(true);
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:bg-blue-50 px-2 py-1 rounded transition-colors"
+                    title="Edit Payment Date"
+                  >
+                    <FiEdit2 size={12} /> Edit
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditPaymentDateValue(null);
+                    setIsEditingPaymentDate(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-md border border-blue-200 transition-colors"
+                >
+                  <FiCalendar size={12} /> Set Payment Date
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1065,7 +1175,7 @@ export default function AdminQuoteDetails() {
                     </div>
                     <span className="text-[11px] text-gray-500 font-medium flex items-center gap-1">
                       <FiClock size={12} className="text-gray-400" />
-                      {new Date(issue.reportedAt || Date.now()).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      {formatDateTimeDDMMYYYY(issue.reportedAt || Date.now())}
                     </span>
                   </div>
                   

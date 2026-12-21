@@ -7,6 +7,7 @@ import { MdOutlinePayments } from 'react-icons/md';
 import { BsBank } from 'react-icons/bs';
 import { useSocket } from '../context/SocketContext';
 import BankTransferPanel from '../components/BankTransferPanel';
+import { formatDateDDMMYYYY } from '../utils/dateFormat';
 
 export default function Billing() {
   const { user, openBuyHoursModal } = useOutletContext();
@@ -415,7 +416,7 @@ export default function Billing() {
                   <div className="text-xs text-amber-800 mt-1 space-y-0.5">
                     {hourRequests.filter(r => r.status === 'pending').map((reqItem) => (
                       <p key={reqItem._id}>
-                        <strong>{reqItem.hours} CAD Hour{reqItem.hours > 1 ? 's' : ''}</strong> (${Number(reqItem.amount || 0).toFixed(2)} USD via {reqItem.bankCurrency || 'USD'}) - submitted {new Date(reqItem.createdAt).toLocaleDateString('en-GB')}. Hours will be added once verified by admin.
+                        <strong>{reqItem.hours} CAD Hour{reqItem.hours > 1 ? 's' : ''}</strong> (${Number(reqItem.amount || 0).toFixed(2)} USD via {reqItem.bankCurrency || 'USD'}) - submitted {formatDateDDMMYYYY(reqItem.createdAt)}. Hours will be added once verified by admin.
                       </p>
                     ))}
                   </div>
@@ -494,7 +495,7 @@ export default function Billing() {
                                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                                   isPoDue ? 'text-red-700 bg-red-50 border-red-200' : 'text-blue-700 bg-blue-50 border-blue-200'
                                 }`}>
-                                  {isPoDue ? 'PO Due Today' : 'PO Active'}
+                                  {isPoDue ? 'Payment Due Today' : 'Payment Scheduled'}
                                 </span>
                               ) : (
                                 <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
@@ -509,9 +510,15 @@ export default function Billing() {
                             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-gray-500">
                               <span>
                                 {p.paymentDeadline ? (
-                                  <>PO Date: <strong className="text-gray-700 font-medium">{new Date(p.paymentDeadline).toLocaleDateString('en-GB')}</strong></>
+                                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-bold border ${
+                                    isPoDue
+                                      ? 'bg-red-100 text-red-800 border-red-300'
+                                      : 'bg-amber-100 text-amber-900 border-amber-300'
+                                  }`}>
+                                    Payment Date: {formatDateDDMMYYYY(p.paymentDeadline)}
+                                  </span>
                                 ) : (
-                                  <>Created: <strong className="text-gray-700 font-medium">{new Date(p.createdAt).toLocaleDateString('en-GB')}</strong></>
+                                  <>Created: <strong className="text-gray-700 font-medium">{formatDateDDMMYYYY(p.createdAt)}</strong></>
                                 )}
                               </span>
                               <span className="text-gray-300">•</span>
@@ -801,7 +808,7 @@ export default function Billing() {
                         <div className="text-xs text-gray-500 mt-1 uppercase">ID: {project._id.substring(project._id.length - 8)}</div>
                       </td>
                       <td className="py-4 px-6 text-sm text-gray-500">
-                        {new Date(project.createdAt).toLocaleDateString('en-GB')}
+                        {formatDateDDMMYYYY(project.createdAt)}
                       </td>
                       <td className="py-4 px-6 text-center text-sm font-bold text-gray-700">
                         {getProjectTotalHours(project)} hrs

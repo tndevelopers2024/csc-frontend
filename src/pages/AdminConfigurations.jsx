@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { BiPlus, BiEdit, BiTrash, BiHistory, BiMoney } from 'react-icons/bi';
 import { FiX } from 'react-icons/fi';
+import { formatDateDDMMYYYY } from '../utils/dateFormat';
 
 export default function AdminConfigurations() {
   const [rates, setRates] = useState([]);
@@ -204,7 +205,7 @@ export default function AdminConfigurations() {
                       )}
                     </td>
                     <td className="py-4 px-6 text-center text-xs text-gray-500">
-                      {new Date(rate.createdAt).toLocaleDateString('en-GB')}
+                      {formatDateDDMMYYYY(rate.createdAt)}
                     </td>
                     <td className="py-4 px-6 text-right flex justify-end gap-3">
                       <button onClick={() => openEditModal(rate)} className="text-blue-500 hover:text-blue-700 flex items-center gap-1 text-xs font-semibold">

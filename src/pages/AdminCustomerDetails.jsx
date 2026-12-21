@@ -4,6 +4,7 @@ import { FaArrowLeft } from 'react-icons/fa';
 import { BiSad } from 'react-icons/bi';
 import { FiTag, FiPlus, FiTrash2, FiClock, FiCheckCircle, FiMail } from 'react-icons/fi';
 import AdminCouponModal from '../components/AdminCouponModal';
+import { formatDateDDMMYYYY } from '../utils/dateFormat';
 
 export default function AdminCustomerDetails() {
   const { id } = useParams();
@@ -118,7 +119,7 @@ export default function AdminCustomerDetails() {
   const { user, projects } = data;
   const name = `${user.firstName} ${user.lastName}`;
   const initial = user.firstName ? user.firstName[0].toUpperCase() : 'U';
-  const joinedDate = new Date(user.createdAt).toLocaleDateString('en-GB');
+  const joinedDate = formatDateDDMMYYYY(user.createdAt);
 
   return (
     <div className="max-w-[1400px] mx-auto pb-12 font-sans px-4 pt-4 relative">
@@ -233,7 +234,7 @@ export default function AdminCustomerDetails() {
                       {c.isUsed ? (
                         <div className="space-y-0.5">
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600 text-[10px] font-bold">
-                            <FiCheckCircle size={11} className="text-gray-400" /> Used on {c.usedAt ? new Date(c.usedAt).toLocaleDateString('en-GB') : 'Project'}
+                            <FiCheckCircle size={11} className="text-gray-400" /> Used on {c.usedAt ? formatDateDDMMYYYY(c.usedAt) : 'Project'}
                           </span>
                           <span className="block text-[10px] text-gray-500 font-medium">
                             {c.hoursApplied || 0} hrs applied
@@ -247,8 +248,8 @@ export default function AdminCustomerDetails() {
                       )}
                     </td>
                     <td className="py-3 px-4 text-gray-500">
-                      {new Date(c.createdAt).toLocaleDateString('en-GB')}
-                      {c.expiresAt && <span className="block text-[10px] text-gray-400">Exp: {new Date(c.expiresAt).toLocaleDateString('en-GB')}</span>}
+                      {formatDateDDMMYYYY(c.createdAt)}
+                      {c.expiresAt && <span className="block text-[10px] text-gray-400">Exp: {formatDateDDMMYYYY(c.expiresAt)}</span>}
                     </td>
                     <td className="py-3 px-4 text-gray-600 max-w-[200px] truncate">
                       {c.description || '-'}
@@ -320,7 +321,7 @@ export default function AdminCustomerDetails() {
                         {project.status}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-sm text-gray-500">{new Date(project.createdAt).toLocaleDateString('en-GB')}</td>
+                    <td className="py-3 px-4 text-sm text-gray-500">{formatDateDDMMYYYY(project.createdAt)}</td>
                     <td className="py-3 px-4 text-right">
                       <Link to={`/admin/quotes/${project._id}`} className="text-sm text-[#006fee] hover:underline font-medium">View</Link>
                     </td>

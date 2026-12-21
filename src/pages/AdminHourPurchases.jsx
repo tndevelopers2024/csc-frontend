@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { FiCheckCircle, FiXCircle, FiClock, FiFileText, FiExternalLink, FiAlertCircle } from 'react-icons/fi';
 import { BsBank } from 'react-icons/bs';
 import { useSocket } from '../context/SocketContext';
+import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '../utils/dateFormat';
 
 export default function AdminHourPurchases() {
   const socket = useSocket();
@@ -239,7 +240,7 @@ export default function AdminHourPurchases() {
                       )}
                       <div className="text-xs text-gray-500">{customer?.email || 'N/A'}</div>
                       <div className="text-[11px] text-gray-400 mt-0.5">
-                        Submitted: {new Date(reqItem.createdAt).toLocaleString('en-GB')}
+                        Submitted: {formatDateTimeDDMMYYYY(reqItem.createdAt)}
                       </div>
                     </td>
 
@@ -344,7 +345,7 @@ export default function AdminHourPurchases() {
                         )
                       ) : (
                         <span className="text-xs text-gray-400">
-                          {reqItem.reviewedAt ? new Date(reqItem.reviewedAt).toLocaleDateString('en-GB') : 'Processed'}
+                          {reqItem.reviewedAt ? formatDateDDMMYYYY(reqItem.reviewedAt) : 'Processed'}
                         </span>
                       )}
                     </td>

@@ -13,6 +13,7 @@ import RevisionModal from '../components/RevisionModal';
 import BankTransferPanel from '../components/BankTransferPanel';
 import { useSocket } from '../context/SocketContext';
 import { isPoRejectedByAdmin } from '../utils/projectStatus';
+import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '../utils/dateFormat';
 
 export default function ProjectDetails() {
   const { id } = useParams();
@@ -120,7 +121,7 @@ export default function ProjectDetails() {
 
   const formatDateLabel = (dateStr) => {
     const d = new Date(dateStr);
-    const dateLabel = d.toLocaleDateString('en-GB');
+    const dateLabel = formatDateDDMMYYYY(d);
     return isToday(d) ? `${dateLabel} (Today)` : dateLabel;
   };
 
@@ -642,7 +643,7 @@ export default function ProjectDetails() {
             )}
           </div>
           <div className="text-sm font-medium text-gray-500 ml-10">
-            Created: {new Date(project.createdAt).toLocaleDateString('en-GB')}
+            Created: {formatDateDDMMYYYY(project.createdAt)}
           </div>
         </div>
 
@@ -1072,7 +1073,7 @@ export default function ProjectDetails() {
                             {issue.ticketId ? `Ticket ${issue.ticketId}` : `Issue #${idx + 1}`}
                           </span>
                           <span className="text-[10px] text-gray-500 font-medium">
-                            {new Date(issue.reportedAt || Date.now()).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                            {formatDateTimeDDMMYYYY(issue.reportedAt || Date.now())}
                           </span>
                         </div>
                         <p className="text-gray-700 leading-relaxed font-normal whitespace-pre-wrap">{issue.notes}</p>
@@ -1170,11 +1171,11 @@ export default function ProjectDetails() {
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-sm font-medium text-gray-500">Created</span>
-                  <span className="text-sm font-bold text-gray-900">{new Date(project.createdAt).toLocaleDateString('en-GB')}</span>
+                  <span className="text-sm font-bold text-gray-900">{formatDateDDMMYYYY(project.createdAt)}</span>
                 </div>
                 <div className="flex justify-between items-center pb-5 border-b border-gray-100">
                   <span className="text-sm font-medium text-gray-500">Last Updated</span>
-                  <span className="text-sm font-bold text-gray-900">{new Date().toLocaleDateString('en-GB')}</span>
+                  <span className="text-sm font-bold text-gray-900">{formatDateDDMMYYYY(new Date())}</span>
                 </div>
                 
                 <div className="flex justify-between items-center pt-2">

@@ -4,6 +4,7 @@ import { FiFileText, FiAlertCircle } from 'react-icons/fi';
 import ApprovalModal from '../components/ApprovalModal';
 import RevisionModal from '../components/RevisionModal';
 import { isPoRejectedByAdmin } from '../utils/projectStatus';
+import { formatDateDDMMYYYY } from '../utils/dateFormat';
 
 export default function Quotations() {
   const navigate = useNavigate();
@@ -36,7 +37,7 @@ export default function Quotations() {
           rawId: p._id,
           projectTitle: p.title,
           projectMeta: `${p.cadOutput || 'CAD'} • ${p.appType || 'Scan'}`,
-          date: new Date(p.createdAt).toLocaleDateString('en-GB'),
+          date: formatDateDDMMYYYY(p.createdAt),
           status: p.status,
           hours: p.estimatedHours ? `${p.estimatedHours} hrs` : (p.status === 'Pending Quote' ? '—' : 'TBD'),
           price: p.billableHours !== undefined && p.billableHours > 0 ? `$${p.billableHours * 50}` : (p.billableHours === 0 && p.estimatedHours > 0 ? '$0' : (p.status === 'Pending Quote' ? '—' : 'TBD')),

@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { FiX, FiTag, FiCalendar, FiClock, FiZap, FiCheckCircle, FiMail } from 'react-icons/fi';
+import DatePicker from 'react-datepicker';
+import 'react-datepicker/dist/react-datepicker.css';
 
 export default function AdminCouponModal({ isOpen, onClose, user, onCouponCreated }) {
   if (!isOpen || !user) return null;
@@ -7,7 +9,7 @@ export default function AdminCouponModal({ isOpen, onClose, user, onCouponCreate
   const [code, setCode] = useState('');
   const [hours, setHours] = useState('');
   const [description, setDescription] = useState('');
-  const [expiresAt, setExpiresAt] = useState('');
+  const [expiresAt, setExpiresAt] = useState(null);
   const [sendEmail, setSendEmail] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -50,7 +52,7 @@ export default function AdminCouponModal({ isOpen, onClose, user, onCouponCreate
           code: code.trim().toUpperCase(),
           hours: numHours,
           description: description.trim(),
-          expiresAt: expiresAt || null,
+          expiresAt: expiresAt ? expiresAt.toISOString() : null,
           sendEmail
         })
       });
@@ -171,12 +173,15 @@ export default function AdminCouponModal({ isOpen, onClose, user, onCouponCreate
           <div>
             <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">Expiration Date (Optional)</label>
             <div className="relative">
-              <input 
-                type="date" 
-                value={expiresAt}
-                onChange={(e) => setExpiresAt(e.target.value)}
-                min={new Date().toISOString().split('T')[0]}
+              <DatePicker
+                selected={expiresAt}
+                onChange={(date) => setExpiresAt(date)}
+                minDate={new Date()}
+                placeholderText="dd/mm/yyyy"
+                dateFormat="dd/MM/yyyy"
+                isClearable
                 className="w-full border border-gray-200 rounded-lg p-2.5 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors text-gray-700"
+                wrapperClassName="w-full"
               />
             </div>
             <p className="text-[11px] text-gray-400 mt-1">Leave blank if the coupon should never expire until used.</p>

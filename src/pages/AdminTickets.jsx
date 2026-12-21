@@ -491,7 +491,7 @@ export default function AdminTickets() {
                     <span className="text-gray-400">|</span>
                     <span className="flex items-center gap-1 text-gray-500">
                       <FiClock className="text-gray-400" />
-                      {selectedTicket.createdAt ? format(new Date(selectedTicket.createdAt), 'MMM dd, yyyy HH:mm') : ''}
+                      {selectedTicket.createdAt ? format(new Date(selectedTicket.createdAt), 'dd/MM/yyyy HH:mm') : ''}
                     </span>
                     {selectedTicket.projectId && (
                       <>

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { BiHomeAlt, BiUser, BiCog, BiLogOut, BiBell, BiSupport, BiHelpCircle, BiTimeFive } from 'react-icons/bi';
+import { BiHomeAlt, BiFolder, BiUser, BiCog, BiLogOut, BiBell, BiSupport, BiHelpCircle, BiTimeFive } from 'react-icons/bi';
 import { FiDownload } from 'react-icons/fi';
 import { IoIosArrowBack, IoIosArrowForward } from 'react-icons/io';
 import { useSocket } from '../context/SocketContext';
@@ -110,6 +110,7 @@ export default function AdminLayout() {
 
   const navItems = [
     { name: 'Dashboard', icon: <BiHomeAlt />, path: '/admin/dashboard' },
+    { name: 'Projects', icon: <BiFolder />, path: '/admin/projects' },
     { name: 'Customers', icon: <BiUser />, path: '/admin/customers' },
     { name: 'Bank Transfers', icon: <BiTimeFive />, path: '/admin/hour-purchases', badge: pendingHoursCount },
     { name: 'Support Tickets', icon: <BiSupport />, path: '/admin/tickets' },
@@ -117,12 +118,13 @@ export default function AdminLayout() {
   ];
 
   return (
-    <div className="flex flex-col h-screen bg-[#f4f6f8] font-sans text-gray-800 overflow-hidden">
+    <div className="flex flex-col h-screen bg-[#eef2f7] font-sans text-gray-800 overflow-hidden">
       
       {/* Top Header */}
-      <header className="h-[72px] bg-white flex items-center justify-between px-8 z-30 border-b border-gray-200 shrink-0">
-        <div className="flex items-center">
-          <img src="/images/logo.png" alt="Logo" className="h-12 object-contain" />
+      <header className="h-[72px] bg-white/95 backdrop-blur-md flex items-center justify-between px-6 sm:px-8 z-30 border-b border-slate-200/80 shrink-0 shadow-2xs">
+        <div className="flex items-center gap-3">
+          <img src="/images/logo.png" alt="Logo" className="h-11 object-contain" />
+          
         </div>
         <div className="flex items-center space-x-6 text-gray-600">
           <button
@@ -174,42 +176,52 @@ export default function AdminLayout() {
       </header>
 
       <div className="flex flex-1 overflow-hidden">
-        {/* Sidebar */}
-        <aside className={`relative flex flex-col bg-white border-r border-gray-200 transition-all duration-300 z-20 ${isSidebarOpen ? 'w-64' : 'w-20'}`}>
+        {/* Sidebar - Unique Dark Engineering Command Rail */}
+        <aside className={`relative flex flex-col bg-gradient-to-b from-[#081226] via-[#0d1c38] to-[#112447] border-r border-[#1d325c] text-slate-200 transition-all duration-300 z-20 ${isSidebarOpen ? 'w-64' : 'w-20'}`}>
           
           {/* Toggle Button */}
           <button 
             onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            className="absolute -right-3.5 top-6 bg-white border border-gray-200 rounded-full p-1.5 shadow-sm text-gray-500 hover:text-blue-500 z-30"
+            className="absolute -right-3.5 top-6 bg-[#0d1c38] border border-[#2a458a] rounded-full p-1.5 shadow-md text-slate-300 hover:text-cyan-300 z-30 transition-colors"
           >
             {isSidebarOpen ? <IoIosArrowBack size={14} /> : <IoIosArrowForward size={14} />}
           </button>
 
+          {isSidebarOpen && (
+            <div className="px-5 pt-6 pb-2">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-cyan-400/80">Operations Center</p>
+            </div>
+          )}
+
           {/* Nav Links */}
-          <nav className="flex-1 px-3 py-6 space-y-1 overflow-y-auto">
+          <nav className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">
             {navItems.map((item, index) => (
               <NavLink
                 key={index}
                 to={item.path}
-                className={({ isActive }) => `flex items-center justify-between px-3 py-3 rounded-md transition-colors ${isActive ? 'text-blue-600 font-semibold bg-blue-50' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'}`}
+                className={({ isActive }) => `flex items-center justify-between px-3 py-3 rounded-xl transition-all ${
+                  isActive
+                    ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold shadow-md shadow-blue-950/50'
+                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                }`}
               >
                 <div className="flex items-center">
                   <div className="text-xl shrink-0">{item.icon}</div>
                   {isSidebarOpen && <span className="ml-3 text-sm">{item.name}</span>}
                 </div>
                 {isSidebarOpen && item.badge > 0 && (
-                  <span className="px-2 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-800 rounded-full">
+                  <span className="px-2 py-0.5 text-[10px] font-bold bg-amber-400 text-slate-900 rounded-full shadow-xs">
                     {item.badge}
                   </span>
                 )}
               </NavLink>
             ))}
             
-            <div className="my-4 border-t border-gray-100 mx-3"></div>
+            <div className="my-4 border-t border-white/10 mx-3"></div>
             
             <button
               onClick={handleLogout}
-              className="w-full flex items-center px-3 py-3 rounded-md transition-colors text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+              className="w-full flex items-center px-3 py-3 rounded-xl transition-colors text-slate-300 hover:bg-red-500/15 hover:text-red-300"
             >
               <div className="text-xl shrink-0"><BiLogOut /></div>
               {isSidebarOpen && <span className="ml-3 text-sm flex-1 text-left">Logout</span>}
@@ -217,13 +229,14 @@ export default function AdminLayout() {
           </nav>
 
           {/* User Profile */}
-          <div className="p-4 border-t border-gray-100 flex items-center">
-            <div className="w-9 h-9 rounded-full bg-[#3b82f6] text-white flex items-center justify-center font-bold text-sm shrink-0">
+          <div className="p-4 border-t border-white/10 flex items-center bg-black/15">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 to-blue-600 text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-sm">
               SA
             </div>
             {isSidebarOpen && (
               <div className="ml-3 overflow-hidden">
-                <p className="text-sm font-semibold text-gray-900 truncate">Super Admin</p>
+                <p className="text-sm font-semibold text-white truncate">Super Admin</p>
+                <p className="text-[10px] text-cyan-300/80 font-medium truncate">System Administrator</p>
               </div>
             )}
           </div>
@@ -232,7 +245,7 @@ export default function AdminLayout() {
         {/* Main Content Area */}
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
           {/* Page Content */}
-          <main className="flex-1 overflow-y-auto bg-[#f4f6f8] p-8">
+          <main className="flex-1 overflow-y-auto bg-[#eef2f7] p-6 sm:p-8 custom-scrollbar">
             <Outlet context={{ user }} />
           </main>
         </div>
